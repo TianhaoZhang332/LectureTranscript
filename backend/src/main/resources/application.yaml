@@ -8,7 +8,7 @@ spring:
     url: jdbc:postgresql://localhost:5432/transcript
     username: postgres
     password: ${POSTGRES_PASSWORD}
-logging:
-  level:
-    org.springframework.jdbc.core: DEBUG
-    org.apache.coyote.http11.Http11InputBuffer: DEBUG
+#logging:
+#  level:
+#    org.springframework.jdbc.core: DEBUG
+#    org.apache.coyote.http11.Http11InputBuffer: DEBUG
