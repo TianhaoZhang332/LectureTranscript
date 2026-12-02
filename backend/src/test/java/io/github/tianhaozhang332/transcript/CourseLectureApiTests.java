@@ -1,0 +1,98 @@
+package io.github.tianhaozhang332.transcript;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class CourseLectureApiTests {
+  @Autowired MockMvc mvc;
+  @Autowired ObjectMapper mapper;
+
+  private static final String COURSES = "/api/courses";
+  private static final String LECTURES = COURSES + "/{courseId}/lectures";
+  private static final String END = "/api/lectures/{lectureId}/end";
+
+  @Test
+  void courseAndLectureLifecycle() throws Exception {
+    String course = mvc.perform(post(COURSES).contentType(MediaType.APPLICATION_JSON)
+            .content("""
+                {"name":"Algorithms"}
+                """))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.name").value("Algorithms"))
+        .andReturn().getResponse().getContentAsString();
+    long courseId = mapper.readTree(course).required("id").longValue();
+    mvc.perform(get(COURSES))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[?(@.id == " + courseId + ")]", hasSize(1)));
+    mvc.perform(get(LECTURES, courseId))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(0)));
+
+    long first = startLecture(courseId, "Greedy algorithms");
+    long second = startLecture(courseId, "Dynamic programming");
+    String endedAt = endLecture(first).required("endedAt").stringValue();
+    assertEquals(endedAt, endLecture(first).required("endedAt").stringValue());
+
+    mvc.perform(get(LECTURES, courseId))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(2)))
+        .andExpect(jsonPath("$[0].id").value(second))
+        .andExpect(jsonPath("$[1].id").value(first))
+        .andExpect(jsonPath("$[1].endedAt").value(endedAt));
+  }
+
+  private long startLecture(long courseId, String title) throws Exception {
+    String response = mvc.perform(post(LECTURES, courseId).contentType(MediaType.APPLICATION_JSON)
+            .content(mapper.writeValueAsString(Map.of("title", title))))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.courseId").value(courseId))
+        .andExpect(jsonPath("$.title").value(title))
+        .andExpect(jsonPath("$.startedAt").isString())
+        .andExpect(jsonPath("$.endedAt").isEmpty())
+        .andReturn().getResponse().getContentAsString();
+    return mapper.readTree(response).required("id").longValue();
+  }
+
+  private JsonNode endLecture(long lectureId) throws Exception {
+    String response = mvc.perform(post(END, lectureId))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(lectureId))
+        .andExpect(jsonPath("$.endedAt").isString())
+        .andReturn().getResponse().getContentAsString();
+    return mapper.readTree(response);
+  }
+
+  @Test
+  void missingResourcesReturnNotFound() throws Exception {
+    mvc.perform(get(LECTURES, -1)).andExpect(status().isNotFound());
+    mvc.perform(post(LECTURES, -1).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"title\":\"Graphs\"}")).andExpect(status().isNotFound());
+    mvc.perform(post(END, -1)).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void missingNameAndBlankTitleReturnBadRequest() throws Exception {
+    mvc.perform(post(COURSES).contentType(MediaType.APPLICATION_JSON).content("{}"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(post(LECTURES, -1).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"title\":\"  \"}")).andExpect(status().isBadRequest());
+  }
+}

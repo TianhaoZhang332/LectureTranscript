@@ -11,9 +11,11 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 @Component
+@Profile("demo")
 public class DevRunner implements ApplicationRunner {
   private final CourseRepository courseRepository;
   private final LectureRepository lectureRepository;

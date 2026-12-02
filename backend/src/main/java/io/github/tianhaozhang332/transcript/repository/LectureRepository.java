@@ -17,6 +17,10 @@ public interface LectureRepository extends ListCrudRepository<LectureEntity, Lon
   @Query("UPDATE lectures SET title = :title WHERE id = :id")
   int rename(Long id, String title);
 
+  @Modifying
+  @Query("UPDATE lectures SET ended_at = CURRENT_TIMESTAMP WHERE id = :id AND ended_at IS NULL")
+  int endIfActive(Long id);
+
   @Query("SELECT * FROM lectures WHERE course_id = :courseId ORDER BY started_at DESC ")
   List<LectureEntity> findByCourseIdOrderByStartedAtDesc(Long courseId);
 

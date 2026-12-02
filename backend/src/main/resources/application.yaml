@@ -12,3 +12,7 @@ spring:
 #  level:
 #    org.springframework.jdbc.core: DEBUG
 #    org.apache.coyote.http11.Http11InputBuffer: DEBUG
+
+assemblyai:
+  api-key: ${ASSEMBLYAI_API_KEY:${ASSEMBLY_API_KEY:}}
+  token-url: https://streaming.assemblyai.com/v3/token
