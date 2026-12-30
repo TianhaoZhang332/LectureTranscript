@@ -14,7 +14,11 @@ public record SegmentEntity(
     Instant startedAt,
     String textEn,
     String textZh,
+    @ReadOnlyProperty String translationStatus,
+    @ReadOnlyProperty String boundaryHint,
+    @ReadOnlyProperty Long translationTargetId,
+    @ReadOnlyProperty String translationInput,
+    @ReadOnlyProperty Instant endedAt,
+    @ReadOnlyProperty long revision,
     @ReadOnlyProperty Instant createdAt
-) {
-
-}
+) {}

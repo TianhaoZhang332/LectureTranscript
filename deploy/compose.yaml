@@ -1,0 +1,81 @@
+name: lecturelive
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  db:
+    <<: *service
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: transcript
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+      TZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./init-app.sql:/docker-entrypoint-initdb.d/10-init-app.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "transcript"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  backend:
+    <<: *service
+    image: ${BACKEND_IMAGE:?Set BACKEND_IMAGE to the built image}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "false"
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      APP_TRANSLATION_ENABLED: ${APP_TRANSLATION_ENABLED:-false}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      APP_TRANSLATION_WORKERS: ${APP_TRANSLATION_WORKERS:-3}
+      APP_TRANSLATION_PRIMARY_TIMEOUT_MS: ${APP_TRANSLATION_PRIMARY_TIMEOUT_MS:-2500}
+      APP_TRANSLATION_FALLBACK_TIMEOUT_MS: ${APP_TRANSLATION_FALLBACK_TIMEOUT_MS:-5000}
+      APP_TRANSLATION_MAX_FRAGMENT_GAP_SECONDS: ${APP_TRANSLATION_MAX_FRAGMENT_GAP_SECONDS:-30}
+      APP_TRANSLATION_POLL_MS: ${APP_TRANSLATION_POLL_MS:-1000}
+      APP_LIMITS_AUTH_PER_MINUTE: ${APP_LIMITS_AUTH_PER_MINUTE:-60}
+      APP_LIMITS_TOKENS_PER_MINUTE: ${APP_LIMITS_TOKENS_PER_MINUTE:-12}
+      ASSEMBLYAI_API_KEY: ${ASSEMBLYAI_API_KEY:-${ASSEMBLY_API_KEY:-}}
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      start_period: 30s
+      interval: 10s
+      timeout: 7s
+      retries: 6
+
+  caddy:
+    <<: *service
+    image: caddy:2-alpine
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      SITE_ADDRESS: ":80"
+    ports:
+      - "127.0.0.1:${PRIVATE_PORT:-8888}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,21 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://db:5432/transcript
+    username: lecturelive
+    password: ${APP_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 6
+      connection-timeout: 5000
+
+server:
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      cookie:
+        secure: true
+  tomcat:
+    threads:
+      max: 50
+
+app:
+  require-admin: true

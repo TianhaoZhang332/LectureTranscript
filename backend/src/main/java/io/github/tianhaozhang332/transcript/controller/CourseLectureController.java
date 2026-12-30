@@ -3,13 +3,12 @@ package io.github.tianhaozhang332.transcript.controller;
 import io.github.tianhaozhang332.transcript.model.CourseDto;
 import io.github.tianhaozhang332.transcript.model.LectureDto;
 import io.github.tianhaozhang332.transcript.service.CourseService;
+import io.github.tianhaozhang332.transcript.service.Input;
 import io.github.tianhaozhang332.transcript.service.LectureService;
+import java.security.Principal;
 import java.util.List;
-import java.util.NoSuchElementException;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api")
@@ -27,40 +26,29 @@ public class CourseLectureController {
 
   @PostMapping("/courses")
   @ResponseStatus(HttpStatus.CREATED)
-  public CourseDto createCourse(@RequestBody CreateCourseRequest request) {
-    return courseService.createCourse(requiredText(request.name(), "name"));
+  public CourseDto createCourse(Principal user, @RequestBody CreateCourseRequest request) {
+    return courseService.createCourse(user.getName(), Input.text(request.name(), "name", 200));
   }
 
   @GetMapping("/courses")
-  public List<CourseDto> listCourses() {
-    return courseService.getCourses();
+  public List<CourseDto> listCourses(Principal user) {
+    return courseService.getCourses(user.getName());
   }
 
   @GetMapping("/courses/{courseId}/lectures")
-  public List<LectureDto> listLectures(@PathVariable Long courseId) {
-    return courseService.getLectures(courseId);
+  public List<LectureDto> listLectures(Principal user, @PathVariable Long courseId) {
+    return courseService.getLectures(user.getName(), courseId);
   }
 
   @PostMapping("/courses/{courseId}/lectures")
   @ResponseStatus(HttpStatus.CREATED)
-  public LectureDto startLecture(@PathVariable Long courseId, @RequestBody StartLectureRequest request) {
-    return lectureService.startLecture(courseId, requiredText(request.title(), "title"));
+  public LectureDto startLecture(Principal user, @PathVariable Long courseId,
+      @RequestBody StartLectureRequest request) {
+    return lectureService.startLecture(user.getName(), courseId, Input.text(request.title(), "title", 200));
   }
 
   @PostMapping("/lectures/{lectureId}/end")
-  public LectureDto endLecture(@PathVariable Long lectureId) {
-    return lectureService.endLecture(lectureId);
-  }
-
-  @ExceptionHandler(NoSuchElementException.class)
-  public ProblemDetail handleNotFound(NoSuchElementException exception) {
-    return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
-  }
-
-  private static String requiredText(String value, String field) {
-    if (value == null || value.isBlank()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, field + " is required");
-    }
-    return value.strip();
+  public LectureDto endLecture(Principal user, @PathVariable Long lectureId) {
+    return lectureService.endLecture(user.getName(), lectureId);
   }
 }

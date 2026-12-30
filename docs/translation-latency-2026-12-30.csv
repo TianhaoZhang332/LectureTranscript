@@ -1,0 +1,22 @@
+场景,序号,说完到定稿_ms,定稿到提交_ms,提交到收到译文_ms,其中翻译处理_ms,其中译文写库_ms,收到译文到上屏_ms,定稿到上屏_ms,说完到上屏_ms,英文,中文
+连续讲解,1,622.9,1.6,1304.3,1198.0,5.0,4.1,1310,1932.9,Now consider a graph with 5 vertices.,现在考虑一个有5个顶点的图。
+连续讲解,2,643.4,0.5,449.1,416.0,2.0,7.2,456.8,1100.2,We need to visit every vertex exactly once.,我们需要恰好访问每个顶点一次。
+连续讲解,3,769.1,0.4,513.0,483.0,3.0,8.4,521.8,1290.9,First we put the starting vertex in a queue.,首先将起始顶点放入队列。
+连续讲解,4,587.9,0.4,481.4,447.0,3.0,8.0,489.8,1077.7,Then we remove the first item.,然后移除第一个元素。
+连续讲解,5,556.1,0.3,501.0,472.0,3.0,5.2,506.5,1062.6,"If we have not seen it before, we mark it as visited.",如果之前没见过，就将其标记为已访问。
+连续讲解,6,879.9,0.2,482.9,449.0,3.0,7.4,490.5,1370.4,"Otherwise, we skip it.",否则，我们跳过它。
+连续讲解,7,635.1,0.2,473.8,450.0,3.0,6.2,480.2,1115.3,"For each neighbor, we add a new item to the queue.",对每个邻居，我们向队列中添加一个新项。
+连续讲解,8,679.7,0.4,388.5,363.0,2.0,5.1,394.0,1073.7,This is called breadth-first search.,这称为广度优先搜索。
+连续讲解,9,597.3,0.4,366.4,333.0,3.0,12.2,379.0,976.3,Why does this algorithm terminate?,这个算法为什么会终止？
+连续讲解,10,615.3,0.2,531.0,508.0,3.0,9.9,541.1,1156.4,Because each vertex is processed only once.,因为每个顶点只处理一次。
+常规停顿,1,644.3,1.8,1179.7,1143.0,6.0,15.6,1197.1,1841.4,Today we will study binary search.,今天我们将学习二分查找。
+常规停顿,2,644.4,1.1,395.1,370.0,3.0,12.1,408.3,1052.7,Start with a sorted array of integers.,从已排序的整数数组开始。
+常规停顿,3,779.6,0.3,574.0,542.0,3.0,2.3,576.6,1356.2,Compare the target with the middle element.,将目标与中间元素进行比较。
+常规停顿,4,1690.2,0.2,570.4,549.0,5.0,2.0,572.6,2262.8,"If the queue is empty, return 0.",如果队列为空，返回0。
+常规停顿,5,583.7,0.2,510.6,482.0,2.0,8.6,519.4,1103.1,Each edge connects 2 vertices.,每条边连接2个顶点。
+常规停顿,6,639.8,0.4,386.7,353.0,3.0,7.5,394.6,1034.4,The time complexity is logarithmic.,时间复杂度是对数级的。
+常规停顿,7,566,0.2,375.6,360.0,1.0,10.5,386.3,952.3,We do not need to sort the data twice.,我们不需要对数据排序两次。
+常规停顿,8,612.9,0.4,454.1,423.0,3.0,7.2,461.7,1074.6,What happens when the graph contains a cycle?,当图中包含环时会发生什么？
+常规停顿,9,702.5,0.2,810.0,786.0,4.0,3.2,813.4,1515.9,The answer depends on the direction of the edges.,答案取决于边的方向。
+常规停顿,10,622.8,0.1,419.3,397.0,1.0,16.9,436.3,1059.1,We can store the results in a table.,我们可以将结果存储在表中。
+常规停顿,11,951.5,0.4,676.2,653.0,1.0,1.3,677.9,1629.4,This concludes our example.,我们的示例到此结束。

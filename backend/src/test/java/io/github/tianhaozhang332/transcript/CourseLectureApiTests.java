@@ -10,18 +10,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest
-@AutoConfigureMockMvc
+@WithMockUser(username = "admin")
 @Transactional
-class CourseLectureApiTests {
+class CourseLectureApiTests extends IntegrationTest {
   @Autowired MockMvc mvc;
   @Autowired ObjectMapper mapper;
 
@@ -31,7 +29,7 @@ class CourseLectureApiTests {
 
   @Test
   void courseAndLectureLifecycle() throws Exception {
-    String course = mvc.perform(post(COURSES).contentType(MediaType.APPLICATION_JSON)
+    String course = mvc.perform(post(COURSES).with(xsrf()).contentType(MediaType.APPLICATION_JSON)
             .content("""
                 {"name":"Algorithms"}
                 """))
@@ -60,7 +58,7 @@ class CourseLectureApiTests {
   }
 
   private long startLecture(long courseId, String title) throws Exception {
-    String response = mvc.perform(post(LECTURES, courseId).contentType(MediaType.APPLICATION_JSON)
+    String response = mvc.perform(post(LECTURES, courseId).with(xsrf()).contentType(MediaType.APPLICATION_JSON)
             .content(mapper.writeValueAsString(Map.of("title", title))))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.courseId").value(courseId))
@@ -72,7 +70,7 @@ class CourseLectureApiTests {
   }
 
   private JsonNode endLecture(long lectureId) throws Exception {
-    String response = mvc.perform(post(END, lectureId))
+    String response = mvc.perform(post(END, lectureId).with(xsrf()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.id").value(lectureId))
         .andExpect(jsonPath("$.endedAt").isString())
@@ -83,16 +81,16 @@ class CourseLectureApiTests {
   @Test
   void missingResourcesReturnNotFound() throws Exception {
     mvc.perform(get(LECTURES, -1)).andExpect(status().isNotFound());
-    mvc.perform(post(LECTURES, -1).contentType(MediaType.APPLICATION_JSON)
+    mvc.perform(post(LECTURES, -1).with(xsrf()).contentType(MediaType.APPLICATION_JSON)
         .content("{\"title\":\"Graphs\"}")).andExpect(status().isNotFound());
-    mvc.perform(post(END, -1)).andExpect(status().isNotFound());
+    mvc.perform(post(END, -1).with(xsrf())).andExpect(status().isNotFound());
   }
 
   @Test
   void missingNameAndBlankTitleReturnBadRequest() throws Exception {
-    mvc.perform(post(COURSES).contentType(MediaType.APPLICATION_JSON).content("{}"))
+    mvc.perform(post(COURSES).with(xsrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
         .andExpect(status().isBadRequest());
-    mvc.perform(post(LECTURES, -1).contentType(MediaType.APPLICATION_JSON)
+    mvc.perform(post(LECTURES, -1).with(xsrf()).contentType(MediaType.APPLICATION_JSON)
         .content("{\"title\":\"  \"}")).andExpect(status().isBadRequest());
   }
 }

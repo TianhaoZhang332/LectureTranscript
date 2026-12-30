@@ -11,29 +11,31 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class CourseService {
+  private final CourseRepository courses;
+  private final LectureRepository lectures;
 
-  private final CourseRepository courseRepository;
-  private final LectureRepository lectureRepository;
-
-  public CourseService(CourseRepository courseRepository, LectureRepository lectureRepository) {
-    this.courseRepository = courseRepository;
-    this.lectureRepository = lectureRepository;
+  public CourseService(CourseRepository courses, LectureRepository lectures) {
+    this.courses = courses;
+    this.lectures = lectures;
   }
 
-  public CourseDto createCourse(String name) {
-    CourseEntity saved = courseRepository.save(new CourseEntity(null, name, null));
-    return new CourseDto(saved);
+  public CourseDto createCourse(String owner, String name) {
+    return new CourseDto(courses.save(new CourseEntity(null, name, owner, null)));
   }
 
-  public List<CourseDto> getCourses() {
-    return courseRepository.findAll().stream().map(CourseDto::new).toList();
+  public List<CourseDto> getCourses(String owner) {
+    return courses.findByOwnerOrderByIdDesc(owner).stream().map(CourseDto::new).toList();
   }
 
-  public List<LectureDto> getLectures(Long courseId) {
-    if (!courseRepository.existsById(courseId)) {
-      throw new NoSuchElementException("Course not found: " + courseId);
-    }
-    return lectureRepository.findByCourseIdOrderByStartedAtDesc(courseId)
+  public List<LectureDto> getLectures(String owner, Long courseId) {
+    requireCourse(owner, courseId);
+    return lectures.findByCourseIdOrderByStartedAtDesc(courseId)
         .stream().map(LectureDto::new).toList();
+  }
+
+  public void requireCourse(String owner, Long id) {
+    if (!courses.existsByIdAndOwner(id, owner)) {
+      throw new NoSuchElementException("Course not found");
+    }
   }
 }

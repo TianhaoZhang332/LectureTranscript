@@ -9,7 +9,6 @@ import org.springframework.data.relational.core.mapping.Table;
 public record CourseEntity(
     @Id Long id,
     String name,
+    String owner,
     @ReadOnlyProperty Instant createdAt
-) {
-
-}
+) {}

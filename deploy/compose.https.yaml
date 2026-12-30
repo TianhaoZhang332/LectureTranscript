@@ -1,0 +1,11 @@
+services:
+  backend:
+    environment:
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
+  caddy:
+    environment:
+      SITE_ADDRESS: ${DOMAIN:?Set DOMAIN to a public hostname}
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"

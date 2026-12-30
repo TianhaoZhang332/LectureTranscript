@@ -8,10 +8,28 @@ spring:
     url: jdbc:postgresql://localhost:5432/transcript
     username: postgres
     password: ${POSTGRES_PASSWORD}
-#logging:
-#  level:
-#    org.springframework.jdbc.core: DEBUG
-#    org.apache.coyote.http11.Http11InputBuffer: DEBUG
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  servlet:
+    session:
+      timeout: 4h
+      cookie:
+        http-only: true
+        same-site: lax
+      tracking-modes: cookie
+
+app:
+  bootstrap-admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+  translation:
+    enabled: ${APP_TRANSLATION_ENABLED:auto}
+    workers: ${APP_TRANSLATION_WORKERS:3}
+    primary-timeout-ms: ${APP_TRANSLATION_PRIMARY_TIMEOUT_MS:2500}
+    fallback-timeout-ms: ${APP_TRANSLATION_FALLBACK_TIMEOUT_MS:5000}
+    max-fragment-gap-seconds: ${APP_TRANSLATION_MAX_FRAGMENT_GAP_SECONDS:30}
+    poll-ms: ${APP_TRANSLATION_POLL_MS:1000}
 
 assemblyai:
   api-key: ${ASSEMBLYAI_API_KEY:${ASSEMBLY_API_KEY:}}
