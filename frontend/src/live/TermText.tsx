@@ -10,6 +10,6 @@ export const TermText = memo(function TermText({ text, lang, board }: { text: st
   if (!pattern) return <>{text}</>
   // split 带捕获组时，奇数位是匹配到的词。
   return text.split(pattern).map((part, i) =>
-    i % 2 ? <mark key={i} className={cn('bg-transparent text-inherit', board ? 'text-chalk-yellow' : 'bg-[#dfe6ff]')}>{part}</mark> : part,
+    i % 2 ? <mark key={i} className={cn('bg-transparent text-inherit', board ? 'text-chalk-yellow' : 'bg-[#cbd7fd]')}>{part}</mark> : part,
   )
 })

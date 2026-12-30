@@ -154,7 +154,7 @@ function LiveLecture({ detail, username }: { detail: LectureDetail; username: st
               follow={!needle && !ended}
               segments={shown}
               partial={needle ? null : state.partial}
-              empty={needle ? '这节课里没有找到这个词。' : ended ? '这节课没有字幕。' : listening ? '在听了，等老师开口。' : '点“开始听”，字幕会出现在这里。'}
+              empty={needle ? '这节课里没有找到这个词。' : ended ? '这节课没有字幕。' : listening ? '在听了，等老师开口。' : ''}
             >
               {blocked ? (
                 <Notice>
@@ -170,7 +170,7 @@ function LiveLecture({ detail, username }: { detail: LectureDetail; username: st
                 </Notice>
               )}
               {state.status === 'paused' && !ended && !state.partial && (
-                <p className="mt-2 bg-muted px-4 py-4 text-base md:px-6">已暂停，没有在听。点“继续”接着识别。</p>
+                <p className="mt-2 bg-muted px-4 py-4 text-base md:px-6">已暂停</p>
               )}
             </Transcript>
           )}
@@ -184,7 +184,7 @@ function LiveLecture({ detail, username }: { detail: LectureDetail; username: st
           <Button variant="outline" className="self-start min-[1100px]:hidden" onClick={() => setPanel(false)}>关闭</Button>
           <div>
             <Label htmlFor="find" className="pb-1.5 font-semibold">在这节课里查找</Label>
-            <Input id="find" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="英文或中文" />
+            <Input id="find" type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
           </div>
           <TermList terms={terms} segments={state.segments} matcher={matcher} />
         </aside>
@@ -230,10 +230,10 @@ function Notice({ children }: { children: React.ReactNode }) {
 
 function TermList({ terms, segments, matcher }: { terms: Term[]; segments: LiveState['segments']; matcher: ReturnType<typeof buildMatcher> }) {
   const counts = useMemo(() => countTerms(segments.map((s) => s.textEn), matcher), [segments, matcher])
+  if (terms.length === 0) return null
   return (
     <section>
       <h2 className="pb-2 font-semibold">课程术语</h2>
-      {terms.length === 0 && <p className="text-muted-foreground">这门课还没有术语。</p>}
       <ul>
         {terms.map((term) => (
           <li key={term.textEn} className="flex justify-between gap-3 border-t border-[#d3d9e6] py-2">

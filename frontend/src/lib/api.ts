@@ -1,4 +1,4 @@
-import type { Account, Course, FinalSegment, Lecture, LectureDetail, SegmentDto, Term } from './types'
+import type { Account, Course, CourseInput, ExportFormat, FinalSegment, Lecture, LectureDetail, SegmentDto, Semester, SemesterInput, Term } from './types'
 
 /** status 为 0 表示请求没有到达服务器。 */
 export class ApiError extends Error {
@@ -70,15 +70,30 @@ export const api = {
     request<void>('POST', '/auth/login', new URLSearchParams({ username, password })),
   logout: () => request<void>('POST', '/auth/logout'),
 
+  semesters: () => request<Semester[]>('GET', '/semesters'),
+  createSemester: (input: SemesterInput) => request<Semester>('POST', '/semesters', input),
+  updateSemester: (id: number, change: Partial<SemesterInput & { active: true }>) => request<Semester>('PATCH', `/semesters/${id}`, change),
+  /** 学期里的课程、课次和字幕一起删除。 */
+  deleteSemester: (id: number) => request<void>('DELETE', `/semesters/${id}`),
+
   courses: () => request<Course[]>('GET', '/courses'),
-  createCourse: (name: string) => request<Course>('POST', '/courses', { name }),
+  createCourse: (input: CourseInput) => request<Course>('POST', '/courses', input),
+  updateCourse: (id: number, change: Partial<CourseInput & { archived: boolean }>) => request<Course>('PATCH', `/courses/${id}`, change),
+  deleteCourse: (id: number) => request<void>('DELETE', `/courses/${id}`),
   lectures: (courseId: number) => request<Lecture[]>('GET', `/courses/${courseId}/lectures`),
   terms: (courseId: number) => request<Term[]>('GET', `/courses/${courseId}/terms`),
 
   startLecture: (courseId: number, title: string) =>
     request<Lecture>('POST', `/courses/${courseId}/lectures`, { title }),
   lecture: (id: number) => request<LectureDetail>('GET', `/lectures/${id}`),
+  updateLecture: (id: number, change: { title?: string; archived?: boolean }) => request<Lecture>('PATCH', `/lectures/${id}`, change),
+  deleteLecture: (id: number) => request<void>('DELETE', `/lectures/${id}`),
   endLecture: (id: number) => request<Lecture>('POST', `/lectures/${id}/end`),
+  exportLecture: async (id: number, format: ExportFormat) => {
+    const response = await fetch(`/api/lectures/${id}/export?format=${format}`).catch(() => { throw new ApiError(0, '连不上服务器') })
+    if (!response.ok) throw new ApiError(response.status, '')
+    return response.text()
+  },
 
   submitSegments: (lectureId: number, segments: FinalSegment[]) =>
     request<SegmentDto[]>('POST', `/lectures/${lectureId}/segments`, { segments }),

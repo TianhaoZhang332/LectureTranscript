@@ -1,5 +1,6 @@
-import { QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
+import { QueryCache, QueryClient, useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { api, ApiError } from './api'
+import type { Course, Lecture } from './types'
 
 const isUnauthorized = (error: unknown) => error instanceof ApiError && error.status === 401
 
@@ -27,7 +28,19 @@ export const useMe = () =>
     }),
     staleTime: Infinity,
   })
-export const useCourses = () => useQuery({ queryKey: ['courses'], queryFn: api.courses })
+export const coursesQuery = { queryKey: ['courses'], queryFn: api.courses }
+export const semestersQuery = { queryKey: ['semesters'], queryFn: api.semesters }
+/** 包括已归档的课程，显示前按需过滤。 */
+export const useCourses = () => useQuery(coursesQuery)
+export const useSemesters = () => useQuery(semestersQuery)
+
+const flatten = (results: UseQueryResult<Lecture[]>[]) => results.flatMap((r) => r.data ?? [])
+/** 多门课的全部课次。 */
+export const useLecturesOf = (courses: Course[]) =>
+  useQueries({
+    queries: courses.map((c) => ({ queryKey: ['lectures', c.id], queryFn: () => api.lectures(c.id) })),
+    combine: flatten,
+  })
 export const useLectures = (courseId: number | undefined) =>
   useQuery({ queryKey: ['lectures', courseId], queryFn: () => api.lectures(courseId!), enabled: courseId !== undefined })
 export const useTerms = (courseId: number | undefined) =>

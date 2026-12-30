@@ -5,9 +5,12 @@ import { ErrorNotice } from './components/ErrorNotice'
 import { Shell } from './components/Shell'
 import { LecturePage } from './live/LecturePage'
 import { queryClient, useCourses, useMe } from './lib/queries'
+import { ArchivePage } from './pages/ArchivePage'
 import { CoursePage } from './pages/CoursePage'
 import { LoginPage } from './pages/LoginPage'
+import { EditCoursePage } from './pages/EditCoursePage'
 import { NewCoursePage } from './pages/NewCoursePage'
+import { HomePage } from './pages/HomePage'
 
 function RequireAuth() {
   const me = useMe()
@@ -22,7 +25,7 @@ function Home() {
   const courses = useCourses()
   if (courses.isPending) return null
   if (courses.isError) return <ErrorNotice title="课程没有加载出来" onRetry={() => courses.refetch()} />
-  return <Navigate to={courses.data.length ? `/courses/${courses.data[0].id}` : '/courses/new'} replace />
+  return courses.data.some((c) => !c.archived) ? <HomePage courses={courses.data} /> : <Navigate to="/courses/new" replace />
 }
 
 const router = createBrowserRouter([
@@ -36,6 +39,8 @@ const router = createBrowserRouter([
           { path: '/', element: <Home /> },
           { path: '/courses/new', element: <NewCoursePage /> },
           { path: '/courses/:courseId', element: <CoursePage /> },
+          { path: '/courses/:courseId/edit', element: <EditCoursePage /> },
+          { path: '/archive', element: <ArchivePage /> },
           { path: '/lectures/:lectureId', element: <LecturePage /> },
         ],
       },

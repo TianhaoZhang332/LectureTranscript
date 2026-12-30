@@ -2,6 +2,17 @@
 
 React、TypeScript、Vite、React Router、Tailwind 和 shadcn/ui。REST 数据由 TanStack Query 管理，实时字幕由 `useReducer` 管理。设计为「工作台 + 黑板全屏」。
 
+## 演示版
+
+```sh
+npm install
+npm run demo
+```
+
+不需要后端、密钥和麦克风，所有数据存在浏览器的 localStorage。用户名 `demo` 自带示例课程，其他用户名从空白开始，密码随意。清除网站数据即可重置。模拟代码在 `src/demo/`，正式构建不包含。
+
+学期、课号、上课时间、归档、修改和删除所需的接口后端尚未实现，目前只有演示版能完整运行。接口要求见[前端交接](../docs/FRONTEND_HANDOFF.md)。
+
 ## 本地运行
 
 先按根目录 README 启动数据库和后端（默认 `127.0.0.1:8080`），再执行：
