@@ -72,6 +72,12 @@ services:
       - "127.0.0.1:${PRIVATE_PORT:-8888}:80"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - type: bind
+        source: ${FRONTEND_DIST:-../frontend/dist}
+        target: /srv
+        read_only: true
+        bind:
+          create_host_path: false
       - caddy_data:/data
       - caddy_config:/config
 

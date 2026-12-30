@@ -2,12 +2,19 @@
 	request_body {
 		max_size 2MB
 	}
-	handle /api/* {
+	@api path /api /api/*
+	handle @api {
 		reverse_proxy backend:8080 {
 			header_up -Forwarded
 			header_up -X-Forwarded-Prefix
 			header_up -X-Forwarded-Port
 		}
 	}
-	respond 404
+	handle {
+		root * /srv
+		@pages path / /login /courses/* /lectures/*
+		header @pages Cache-Control "no-cache"
+		rewrite @pages /index.html
+		file_server
+	}
 }

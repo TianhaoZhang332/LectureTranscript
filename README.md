@@ -8,13 +8,13 @@ LectureLive 以课程管理课次，以课次管理英文字幕和中文译文�
 - [API 与联调说明](docs/API.md)
 - [21 句真实识别和翻译的联调记录](docs/LIVE_LATENCY.md)
 - [断句方案、翻译队列与调优](docs/TRANSLATION.md)
-- [生产部署与备份](deploy/README.md)
+- [用 Docker Compose 同源运行前后端、部署与备份](deploy/README.md)
 - [六种界面风格建议](docs/FRONTEND_STYLES.md)
 - [变更与验证记录](CHANGELOG.md)
 
 ## 本地启动
 
-需要 Java 21、Docker 和 Docker Compose。首次运行可在仓库根目录执行以下命令。已有 `.env` 时直接编辑原文件，保留现有数据库密码。
+需要 Java 21、Node.js、npm、Docker 和 Docker Compose。首次运行可在仓库根目录执行以下命令。已有 `.env` 时直接编辑原文件，保留现有数据库密码。
 
 ```sh
 test -f .env || cp .env.example .env
@@ -39,6 +39,8 @@ cd backend
 应答检查可用 `curl -i http://127.0.0.1:8080/api/health`。首次缺少管理员密码时，开发环境可以启动，但管理员保持禁用。设置密码后重启即可。登录、注册和其他写操作均需要 CSRF 令牌，见 [API 说明](docs/API.md)。
 
 后端启动后，在另一个终端进入 `frontend/`，执行 `npm ci` 和 `npm run dev`，打开 Vite 显示的本机地址。Vite 同源代理 `/api`，包括实时字幕推送。
+
+如需验证打包后的版本，按[部署指南](deploy/README.md)构建两端并启动 `deploy/` 下的 Compose。浏览器打开 `http://127.0.0.1:8888/`，页面和 API 共用 Caddy 入口。该配置使用独立的数据库卷和管理员密码。
 
 **从旧版升级前先备份。** 启动时 Flyway 自动迁移到 V6，增加片段结束时间、行版本和字幕变更通知。从 V1 升级还会把旧课程归到保留账号 `admin`，保留原课次、UUID、时间戳和已有译文。后续每个用户只能访问自己的课程，管理员也遵守这个限制。
 
