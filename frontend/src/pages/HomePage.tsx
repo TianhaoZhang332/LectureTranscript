@@ -1,12 +1,13 @@
 import { cn } from 'cn'
 import { Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { CaptionLine } from '@/components/CaptionLine'
+import { ErrorNotice, LoadIssue } from '@/components/ErrorNotice'
 import { useCaptions, type CaptionPair } from '@/components/captions'
 import { Button } from '@/components/ui/button'
-import { useLecturesOf, useSemesters } from '@/lib/queries'
-import { classesOn, hasStarted, timeRange } from '@/lib/schedule'
+import { useCourses, useOngoing, useSemesters } from '@/lib/queries'
+import { classesOn, hasStarted, ongoingByCourse, timeRange } from '@/lib/schedule'
 import type { Course } from '@/lib/types'
 
 const COUNTS = [['No classes', '没有'], ['One class', '有一节'], ['Two classes', '有两节'], ['Three classes', '有三节'], ['Four classes', '有四节'], ['Five classes', '有五节']]
@@ -17,13 +18,18 @@ function headline(count: number): CaptionPair {
 }
 
 /** 每次进来先看到今天的课。正在上的课次即使不在课表里也列出来。 */
-export function HomePage({ courses: all }: { courses: Course[] }) {
+export function HomePage() {
   const now = useNow()
+  const catalog = useCourses()
   const semesters = useSemesters()
-  const courses = all.filter((c) => !c.archived)
-  const active = new Map(useLecturesOf(courses).filter((l) => !l.endedAt).map((l) => [l.courseId, l]))
-  if (semesters.isPending) return null
-  const semester = semesters.data?.find((s) => s.active)
+  const ongoing = useOngoing()
+  if (catalog.isPending || semesters.isPending) return null
+  if (catalog.isError) return <ErrorNotice title="课程没有加载出来" onRetry={() => catalog.refetch()} />
+  if (semesters.isError) return <ErrorNotice title="学期没有加载出来" onRetry={() => semesters.refetch()} />
+  const courses = catalog.data.filter((c) => !c.archived)
+  if (!courses.length) return <Navigate to="/courses/new" replace />
+  const active = ongoingByCourse(ongoing.data?.items ?? [])
+  const semester = semesters.data.find((s) => s.active)
   const today = semester && hasStarted(semester, now) ? classesOn(now, courses.filter((c) => c.semesterId === semester.id)) : []
   const listed = new Set(today.map((c) => c.course.id))
   const running = courses.filter((c) => active.has(c.id) && !listed.has(c.id))
@@ -42,10 +48,17 @@ export function HomePage({ courses: all }: { courses: Course[] }) {
     <main className="flex flex-1 flex-col overflow-y-auto px-[max(20px,10%)] py-10">
       <div className="my-auto w-full max-w-[680px]">
         <Headline key={today.length} count={today.length} />
+        {ongoing.isPending && <p role="status" className="pb-4 text-muted-foreground">正在查看上课状态…</p>}
+        {ongoing.isError && (
+          <div className="pb-4">
+            <LoadIssue message="上课状态没有加载出来，可以打开课程查看。" onRetry={() => ongoing.refetch()} />
+          </div>
+        )}
         {rows.length > 0 && (
           <ul className="flex flex-col gap-2.5 pb-7">
             {rows.map(({ key, course, time, past, main }, i) => {
-              const lecture = active.get(course.id)
+              const lectureId = active.get(course.id)
+              const canStart = ongoing.isSuccess && lectureId === undefined && !past
               return (
                 <li key={key} style={{ animationDelay: `${0.35 + i * 0.1}s` }}
                   className={cn('flex animate-rise flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg px-5 py-4',
@@ -53,9 +66,11 @@ export function HomePage({ courses: all }: { courses: Course[] }) {
                   <span className="w-28 shrink-0 text-base tabular-nums max-md:w-full">{time}</span>
                   <CourseName course={course} />
                   <Button asChild variant={main ? 'default' : 'outline'}>
-                    {lecture
-                      ? <Link viewTransition to={`/lectures/${lecture.id}`}>回到课堂</Link>
-                      : <Link viewTransition to={`/courses/${course.id}`} state={{ start: !past }}>{past ? '打开课程' : '去上课'}</Link>}
+                    {lectureId && ongoing.isSuccess
+                      ? <Link viewTransition to={`/lectures/${lectureId}`}>回到课堂</Link>
+                      : <Link viewTransition to={`/courses/${course.id}`} state={{ start: canStart }}>
+                          {lectureId === null ? '选择课次' : canStart ? '去上课' : '打开课程'}
+                        </Link>}
                   </Button>
                 </li>
               )

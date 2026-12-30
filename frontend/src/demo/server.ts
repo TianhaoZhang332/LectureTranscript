@@ -10,6 +10,7 @@ interface Db {
   semesters: Semester[]
   courses: Course[]
   lectures: Lecture[]
+  starts?: Record<string, number>
   segments: Record<number, SegmentDto[]>
 }
 
@@ -95,13 +96,24 @@ const streams = new Set<DemoEventSource>()
 export class DemoEventSource extends EventTarget {
   onerror: (() => void) | null = null
   readonly lectureId: number
+  private readonly user = localStorage.getItem(SESSION)
+  private readonly changed = (event: StorageEvent) => {
+    if (!this.user || event.key !== keyOf(this.user) || !event.newValue) return
+    const db: Db = JSON.parse(event.newValue)
+    const lecture = db.lectures.find((l) => l.id === this.lectureId)
+    this.dispatchEvent(new MessageEvent(lecture ? 'lecture' : 'deleted', { data: JSON.stringify(lecture ?? this.lectureId) }))
+  }
   constructor(url: string) {
     super()
     this.lectureId = Number(url.match(/lectures\/(\d+)/)?.[1])
     streams.add(this)
+    window.addEventListener('storage', this.changed)
     setTimeout(() => streams.has(this) && this.dispatchEvent(new MessageEvent('ready')))
   }
-  close() { streams.delete(this) }
+  close() {
+    window.removeEventListener('storage', this.changed)
+    streams.delete(this)
+  }
 }
 
 function translateLater(user: string, lectureId: number, clientIds: string[]) {
@@ -155,9 +167,16 @@ export function handle(method: string, path: string, body: any): Response {
   const user = localStorage.getItem(SESSION)
   if (!user) return json(401)
   if (resource === 'auth') return json(200, { username: user, admin: false })
-  if (resource === 'stt') return json(200, { token: 'demo' })
-
   const db = load(user)
+  if (resource === 'stt') {
+    const target = url.searchParams.get('lectureId')
+    if (target) {
+      const lecture = db.lectures.find((l) => l.id === Number(target))
+      if (!lecture) return json(404)
+      if (lecture.endedAt) return json(400)
+    }
+    return json(200, { token: 'demo' })
+  }
   const done = (status: number, result?: unknown) => {
     if (method !== 'GET') save(user, db)
     return json(status, result)
@@ -193,6 +212,7 @@ export function handle(method: string, path: string, body: any): Response {
   if (resource === 'courses') {
     if (!rawId) {
       if (method === 'GET') return done(200, newest(db.courses))
+      if (!db.semesters.some((s) => s.id === body.semesterId)) return json(404)
       const course: Course = { ...body, id: db.nextId++, archived: false }
       db.courses.push(course)
       return done(201, course)
@@ -200,10 +220,20 @@ export function handle(method: string, path: string, body: any): Response {
     const course = db.courses.find((c) => c.id === id)
     if (!course) return json(404)
     const lectures = db.lectures.filter((l) => l.courseId === id)
+    if (action === 'export') {
+      const text = lectures.sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id - b.id)
+        .map((l) => exportText(l, db.segments[l.id] ?? [], 'txt')).join('\n\n')
+      return new Response(text)
+    }
     if (action === 'terms') return done(200, course.code === 'COMP SCI 577' ? TERMS : [])
     if (action === 'lectures') {
       if (method === 'GET') return done(200, lectures.sort((a, b) => b.startedAt.localeCompare(a.startedAt)))
+      const key = id + ':' + body.requestId
+      const previous = body.requestId && lectures.find((l) => l.id === db.starts?.[key])
+      if (previous) return done(201, previous)
+      if (course.archived) return json(400)
       const lecture: Lecture = { id: db.nextId++, courseId: id, title: body.title.trim(), startedAt: new Date().toISOString(), endedAt: null, archived: false }
+      if (body.requestId) (db.starts ??= {})[key] = lecture.id
       db.lectures.push(lecture)
       return done(201, lecture)
     }
@@ -219,8 +249,18 @@ export function handle(method: string, path: string, body: any): Response {
   }
 
   if (resource === 'lectures') {
+    if (!rawId && method === 'GET') {
+      const status = url.searchParams.get('status')
+      if (status === 'ongoing') return done(200, { items: newest(db.lectures.filter((l) => !l.endedAt)), hasMore: false })
+      if (status !== 'archived') return json(400)
+      const limit = Number(url.searchParams.get('limit') ?? 50)
+      const before = Number(url.searchParams.get('beforeId') ?? Infinity)
+      const items = newest(db.lectures.filter((l) => l.archived && l.id < before))
+      return done(200, { items: items.slice(0, limit), hasMore: items.length > limit })
+    }
     const lecture = db.lectures.find((l) => l.id === id)
     if (!lecture) return json(404)
+    if (action === 'status') return done(200, lecture)
     const rows = (db.segments[id] ??= [])
     if (action === 'end') return done(200, Object.assign(lecture, { endedAt: lecture.endedAt ?? new Date().toISOString() }))
     if (action === 'export') return new Response(exportText(lecture, rows, url.searchParams.get('format') ?? 'txt'))

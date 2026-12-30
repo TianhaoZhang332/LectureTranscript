@@ -31,8 +31,14 @@ export function Board({ title, state, status, listening, notice, onToggle, onExi
   onToggle: () => void
   onExit: () => void
 }) {
-  const [scale, setScale] = useState(() => Number(localStorage.getItem('lecturelive:board-size') ?? 2))
-  useEffect(() => localStorage.setItem('lecturelive:board-size', String(scale)), [scale])
+  const [scale, setScale] = useState(() => {
+    try { return Number(localStorage.getItem('lecturelive:board-size') ?? 2) }
+    catch { return 2 }
+  })
+  useEffect(() => {
+    try { localStorage.setItem('lecturelive:board-size', String(scale)) }
+    catch { /* 没有可用的本地存储时，字号仍可在当前黑板上调整。 */ }
+  }, [scale])
 
   useEffect(() => {
     const onChange = () => { if (!document.fullscreenElement) onExit() }

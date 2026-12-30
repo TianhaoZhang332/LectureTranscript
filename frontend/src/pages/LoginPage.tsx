@@ -48,6 +48,8 @@ export function LoginPage() {
     try {
       await api.login(String(form.get('username')).trim(), String(form.get('password')))
       const account = await api.me()
+      // 会话超时后也可能换账号登录。清掉上一位用户的课次、术语和回看缓存。
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' })
       // 先备好课程，过场时首页就有内容。
       await Promise.all([queryClient.prefetchQuery(coursesQuery), queryClient.prefetchQuery(semestersQuery)])
       queryClient.setQueryData(['me'], account)

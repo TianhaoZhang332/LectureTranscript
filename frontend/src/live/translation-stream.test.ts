@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import type { LectureDetail, SegmentDto } from '@/lib/types'
 import { watchTranslations } from './translation-stream'
 
@@ -30,6 +30,59 @@ describe('watchTranslations', () => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     vi.useRealTimers()
+  })
+
+  it('课次结束事件先于快照到达时不被旧状态覆盖，删除后关闭连接', async () => {
+    const changed = vi.fn()
+    const receive = vi.fn()
+    const stop = watchTranslations(42, receive, vi.fn(), changed)
+    const stream = Feed.instances[0]
+    stream.send('ready', 42)
+    const ended = { id: 42, endedAt: '2026-12-01T16:00:00Z' }
+    stream.send('lecture', ended)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(changed).toHaveBeenCalledExactlyOnceWith(ended)
+    expect(receive).toHaveBeenCalledWith([row])
+    stream.send('deleted', 42)
+    stream.send('segments', [row])
+    stream.onerror?.()
+    window.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(changed).toHaveBeenLastCalledWith(null)
+    expect(stream.closed).toBe(true)
+    expect(Feed.instances).toHaveLength(1)
+    expect(receive).toHaveBeenCalledOnce()
+    stop()
+  })
+
+  it('恢复网络后订阅直接失败，复核 404 后不再重连', async () => {
+    const changed = vi.fn()
+    vi.spyOn(api, 'lectureStatus').mockRejectedValue(new ApiError(404, ''))
+    const stop = watchTranslations(42, vi.fn(), vi.fn(), changed)
+    window.dispatchEvent(new Event('offline'))
+    window.dispatchEvent(new Event('online'))
+    Feed.instances[1].onerror?.()
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(changed).toHaveBeenCalledExactlyOnceWith(null)
+    expect(api.lectureStatus).toHaveBeenCalledOnce()
+    expect(Feed.instances).toHaveLength(2)
+    stop()
+  })
+
+  it('新快照同步课次状态，401 提醒重新登录且不把课次判为删除', async () => {
+    const changed = vi.fn()
+    const expired = vi.fn()
+    const lecture = { id: 42, endedAt: '2026-12-01T16:00:00Z' }
+    vi.mocked(api.lecture).mockRejectedValueOnce(new ApiError(401, '')).mockResolvedValueOnce({ ...detail, lecture } as LectureDetail)
+    const stop = watchTranslations(42, vi.fn(), vi.fn(), changed, expired)
+    Feed.instances[0].send('ready', 42)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(expired).toHaveBeenCalledOnce()
+    expect(changed).not.toHaveBeenCalled()
+    Feed.instances[1].send('ready', 42)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(changed).toHaveBeenCalledExactlyOnceWith(lecture)
+    stop()
   })
 
   it('只在订阅就绪后同步一次，之后直接推送，卸载时关闭', async () => {

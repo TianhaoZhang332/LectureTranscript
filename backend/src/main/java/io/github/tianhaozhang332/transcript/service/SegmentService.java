@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -134,12 +135,15 @@ public class SegmentService {
     }
   }
 
+  // A concurrent cascade must not leave a valid lecture header with missing captions in review or export.
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public LectureDetailDto detail(String owner, Long lectureId) {
     LectureEntity lecture = lectures.requireLecture(owner, lectureId);
     return new LectureDetailDto(lecture,
         toDtos(lecture, segments.findByLectureIdOrderByStartedAt(lectureId)));
   }
 
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<SegmentDto> lookup(String owner, Long lectureId, List<UUID> clientIds) {
     LectureEntity lecture = lectures.requireLecture(owner, lectureId);
     validateSize(clientIds);

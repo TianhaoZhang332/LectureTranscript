@@ -1,4 +1,4 @@
-import type { Account, Course, CourseInput, ExportFormat, FinalSegment, Lecture, LectureDetail, SegmentDto, Semester, SemesterInput, Term } from './types'
+import type { Account, Course, CourseInput, ExportFormat, FinalSegment, Lecture, LectureDetail, LecturePage, SegmentDto, Semester, SemesterInput, Term } from './types'
 
 /** status 为 0 表示请求没有到达服务器。 */
 export class ApiError extends Error {
@@ -6,6 +6,8 @@ export class ApiError extends Error {
     super(message)
   }
 }
+
+export const isUnauthorized = (error: unknown) => error instanceof ApiError && error.status === 401
 
 // 后端拒绝早于开课或比服务器快 60 秒以上的字幕时间，所以电脑时钟不准时按服务器时间校正。
 let clockOffset = 0
@@ -64,6 +66,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (text ? JSON.parse(text) : undefined) as T
 }
 
+async function download(path: string) {
+  const response = await fetch('/api' + path).catch(() => { throw new ApiError(0, '连不上服务器') })
+  if (!response.ok) throw new ApiError(response.status, '')
+  return response.blob()
+}
+
 export const api = {
   me: () => request<Account>('GET', '/auth/me'),
   login: (username: string, password: string) =>
@@ -81,21 +89,21 @@ export const api = {
   updateCourse: (id: number, change: Partial<CourseInput & { archived: boolean }>) => request<Course>('PATCH', `/courses/${id}`, change),
   deleteCourse: (id: number) => request<void>('DELETE', `/courses/${id}`),
   lectures: (courseId: number) => request<Lecture[]>('GET', `/courses/${courseId}/lectures`),
+  ongoing: () => request<LecturePage>('GET', '/lectures?status=ongoing'),
+  archived: (beforeId?: number) => request<LecturePage>('GET', '/lectures?status=archived' + (beforeId ? '&beforeId=' + beforeId : '')),
   terms: (courseId: number) => request<Term[]>('GET', `/courses/${courseId}/terms`),
 
-  startLecture: (courseId: number, title: string) =>
-    request<Lecture>('POST', `/courses/${courseId}/lectures`, { title }),
+  startLecture: (courseId: number, title: string, requestId: string) =>
+    request<Lecture>('POST', `/courses/${courseId}/lectures`, { title, requestId }),
   lecture: (id: number) => request<LectureDetail>('GET', `/lectures/${id}`),
+  lectureStatus: (id: number) => request<Lecture>('GET', `/lectures/${id}/status`),
   updateLecture: (id: number, change: { title?: string; archived?: boolean }) => request<Lecture>('PATCH', `/lectures/${id}`, change),
   deleteLecture: (id: number) => request<void>('DELETE', `/lectures/${id}`),
   endLecture: (id: number) => request<Lecture>('POST', `/lectures/${id}/end`),
-  exportLecture: async (id: number, format: ExportFormat) => {
-    const response = await fetch(`/api/lectures/${id}/export?format=${format}`).catch(() => { throw new ApiError(0, '连不上服务器') })
-    if (!response.ok) throw new ApiError(response.status, '')
-    return response.text()
-  },
+  exportLecture: (id: number, format: ExportFormat) => download(`/lectures/${id}/export?format=${format}`),
+  exportCourse: (id: number) => download(`/courses/${id}/export?format=txt`),
 
   submitSegments: (lectureId: number, segments: FinalSegment[]) =>
     request<SegmentDto[]>('POST', `/lectures/${lectureId}/segments`, { segments }),
-  sttToken: () => request<{ token: string }>('POST', '/stt/token'),
+  sttToken: (lectureId: number) => request<{ token: string }>('POST', `/stt/token?lectureId=${lectureId}`),
 }

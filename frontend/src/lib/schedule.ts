@@ -1,20 +1,51 @@
-import type { Course, Lecture, Meeting, Semester } from './types'
+import type { Course, CourseInput, Lecture, Meeting, Semester } from './types'
 
 export const DAYS = ['一', '二', '三', '四', '五', '六', '日']
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const shortTime = (time: string) => time.replace(/^0/, '')
-export const timeRange = (m: Meeting) => `${shortTime(m.start)}–${shortTime(m.end)}`
+export const timeRange = (m: Pick<Meeting, 'start' | 'end'>) => `${shortTime(m.start)}–${shortTime(m.end)}`
 export const formatDays = (days: number[]) => '周' + [...days].sort().map((d) => DAYS[d - 1]).join('、')
+
+export interface MeetingGroup { days: number[]; start: string; end: string }
+
+/** 同一时段共用一排星期按钮。同一天可以出现在不同的时段里。 */
+export function groupMeetings(meetings: Meeting[]): MeetingGroup[] {
+  const groups = new Map<string, MeetingGroup>()
+  for (const { day, start, end } of meetings) {
+    const key = start + '-' + end
+    const group = groups.get(key)
+    if (group) group.days.push(day)
+    else groups.set(key, { days: [day], start, end })
+  }
+  return [...groups.values()]
+}
 
 /** 例如「周一、三、五 9:30–10:20」。时间不同的日子分开写。 */
 export function formatSchedule(meetings: Meeting[]) {
-  const groups = new Map<string, number[]>()
-  for (const m of meetings) groups.set(timeRange(m), [...(groups.get(timeRange(m)) ?? []), m.day])
-  return [...groups].map(([time, days]) => `${formatDays(days)} ${time}`).join('，')
+  return groupMeetings(meetings).map((group) => `${formatDays(group.days)} ${timeRange(group)}`).join('，')
+}
+
+/** 时段未编辑时不提交 meetings，保留原来每一节的顺序，也不覆盖其他标签页的改动。 */
+export function courseChanges(original: Course, fields: Omit<CourseInput, 'meetings'>, edited: MeetingGroup[] | null) {
+  const change: Partial<CourseInput> = {}
+  if (fields.semesterId !== original.semesterId) change.semesterId = fields.semesterId
+  if (fields.code.trim() !== original.code) change.code = fields.code.trim()
+  if (fields.name.trim() !== original.name) change.name = fields.name.trim()
+  if (edited) change.meetings = edited.flatMap(({ days, start, end }) => days.map((day) => ({ day, start, end })))
+  return change
 }
 
 export type Phase = 'past' | 'now' | 'later'
+
+/** 一节时直达，多个进行中的课次交给课程页选择。 */
+export function ongoingByCourse(lectures: Lecture[]) {
+  const active = new Map<number, number | null>()
+  for (const lecture of lectures) {
+    if (!lecture.endedAt) active.set(lecture.courseId, active.has(lecture.courseId) ? null : lecture.id)
+  }
+  return active
+}
 export interface TodayClass { course: Course; meeting: Meeting; phase: Phase }
 
 /** 今天的课，按时间排序。上课时间按这台电脑的当地时间算。 */

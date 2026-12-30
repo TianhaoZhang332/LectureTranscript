@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.sun.net.httpserver.HttpServer;
 import io.github.tianhaozhang332.transcript.controller.SttController;
+import io.github.tianhaozhang332.transcript.service.LectureService;
 import io.github.tianhaozhang332.transcript.service.SttTokenService;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -31,7 +32,8 @@ class SttTokenApiTests {
 
   private MockMvc api(String key) {
     String url = "http://127.0.0.1:" + upstream.getAddress().getPort() + "/v3/token";
-    return MockMvcBuilders.standaloneSetup(new SttController(new SttTokenService(key, url))).build();
+    return MockMvcBuilders.standaloneSetup(new SttController(new SttTokenService(key, url),
+        org.mockito.Mockito.mock(LectureService.class))).build();
   }
 
   private void upstreamResponds(int status, String body) {

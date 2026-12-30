@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
 import type { FinalSegment, SegmentDto } from '@/lib/types'
-import { Outbox } from './outbox'
+import { hasTemporary, Outbox, outboxKey, pendingFor } from './outbox'
 
 const item = (id: string): FinalSegment => ({ clientId: id, startedAt: '2026-09-16T15:00:00.000Z', textEn: id })
 const row = (s: FinalSegment) => ({ clientId: s.clientId }) as SegmentDto
@@ -39,6 +39,20 @@ describe('Outbox', () => {
     expect(stored()).toEqual([])
   })
 
+  it('课次不存在时整批停止重试，保留本机副本以及关闭识别时交回的尾句', async () => {
+    const submit = vi.fn().mockRejectedValue(new ApiError(404, ''))
+    const missing = vi.fn()
+    const box = new Outbox('k', submit, { onSaved: vi.fn(), onRejected: vi.fn(), onChange: vi.fn(), onMissing: missing })
+    box.add([item('a'), item('b')])
+    await vi.advanceTimersByTimeAsync(1)
+    box.add([item('tail')])
+    await box.flush()
+    await vi.advanceTimersByTimeAsync(120000)
+    expect(missing).toHaveBeenCalledOnce()
+    expect(submit).toHaveBeenCalledOnce()
+    expect(stored()).toEqual(['a', 'b', 'tail'])
+  })
+
   it('整批被拒时只丢有问题的那一句', async () => {
     const submit = vi.fn(async (batch: FinalSegment[]) => {
       if (batch.some((s) => s.clientId === 'bad')) throw new ApiError(409, '')
@@ -74,5 +88,33 @@ describe('Outbox', () => {
     release()
     await vi.advanceTimersByTimeAsync(0)
     expect(stored()).toEqual(['b'])
+  })
+
+  it('存储已满且课次已删除时，本标签页仍能按原账号找回待存字幕', async () => {
+    const key = outboxKey('student', 42)
+    localStorage.setItem(key, JSON.stringify([item('first')]))
+    const box = new Outbox(key, vi.fn().mockRejectedValue(new ApiError(404, '')), {
+      onSaved: vi.fn(), onRejected: vi.fn(), onChange: vi.fn(),
+    })
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    try {
+      box.add([item('second')])
+      await vi.advanceTimersByTimeAsync(1)
+      box.add([item('tail')])
+      expect(hasTemporary('student', 42)).toBe(true)
+      expect(pendingFor('student', 42)).toEqual([item('first'), item('second'), item('tail')])
+      expect(pendingFor('other', 42)).toEqual([])
+      expect(pendingFor('student', 43)).toEqual([])
+    } finally {
+      full.mockRestore()
+    }
+    const restored = new Outbox(key, async (batch) => batch.map(row), {
+      onSaved: vi.fn(), onRejected: vi.fn(), onChange: vi.fn(),
+    })
+    await restored.flush()
+    expect(hasTemporary('student', 42)).toBe(false)
+    expect(pendingFor('student', 42)).toEqual([])
   })
 })

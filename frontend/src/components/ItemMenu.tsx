@@ -2,6 +2,7 @@ import { cn } from 'cn'
 import { Archive, Braces, Captions, CircleCheck, Download, Ellipsis, FileText, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useMatch, useNavigate } from 'react-router'
+import { actionError } from '@/components/ErrorNotice'
 import { SemesterFields } from '@/components/fields'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -12,7 +13,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { api, ApiError } from '@/lib/api'
 import { downloadCourse, downloadLecture } from '@/lib/download'
-import { queryClient } from '@/lib/queries'
+import { queryClient, refreshLectures } from '@/lib/queries'
 import { semesterName } from '@/lib/schedule'
 import type { Course, ExportFormat, Lecture, Semester, SemesterInput } from '@/lib/types'
 
@@ -24,12 +25,11 @@ const FORMATS: { format: ExportFormat; label: string; icon: ReactNode }[] = [
 
 function explain(error: unknown) {
   if (error instanceof ApiError && error.status === 409) return '还有课没结束，先结束再操作。'
-  return '没有成功，检查网络后再试一次。'
+  return actionError(error, '没有成功，检查网络后再试一次。')
 }
 
 const refreshCourses = () => queryClient.invalidateQueries({ queryKey: ['courses'] })
 const refreshSemesters = () => queryClient.invalidateQueries({ queryKey: ['semesters'] })
-const refreshLectures = (courseId: number) => queryClient.invalidateQueries({ queryKey: ['lectures', courseId] })
 
 /** 三个点按钮。鼠标移到所在的行、键盘聚焦或菜单打开时出现，触屏上一直显示。 */
 function MenuButton({ label, children }: { label: string; children: ReactNode }) {
@@ -48,7 +48,7 @@ export function LectureMenu({ lecture, course }: { lecture: Lecture; course: Cou
   const navigate = useNavigate()
   const open = useMatch(`/lectures/${lecture.id}`) !== null
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null)
-  const [problem, setProblem] = useState('')
+  const [problem, setProblem] = useState<ReactNode>()
   const leave = async () => { if (open) await navigate(`/courses/${course.id}`, { viewTransition: true }) }
   const attempt = (action: () => Promise<unknown>) => () => void action().catch((error) => setProblem(explain(error)))
 
@@ -70,7 +70,7 @@ export function LectureMenu({ lecture, course }: { lecture: Lecture; course: Cou
             <DropdownMenuItem onSelect={attempt(async () => {
               await api.updateLecture(lecture.id, { archived: true })
               await leave()
-              await refreshLectures(course.id)
+              await refreshLectures()
             })}><Archive />归档</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem destructive onSelect={() => setDialog('delete')}><Trash2 />删除</DropdownMenuItem>
@@ -79,13 +79,13 @@ export function LectureMenu({ lecture, course }: { lecture: Lecture; course: Cou
       </MenuButton>
       <RenameDialog open={dialog === 'rename'} title={lecture.title} onClose={() => setDialog(null)} onSave={async (title) => {
         await api.updateLecture(lecture.id, { title })
-        await Promise.all([refreshLectures(course.id), queryClient.invalidateQueries({ queryKey: ['lecture', lecture.id] })])
+        await Promise.all([refreshLectures(), queryClient.invalidateQueries({ queryKey: ['lecture', lecture.id] })])
       }} />
       <DeleteDialog open={dialog === 'delete'} name={lecture.title} detail="字幕会一起删除，不能恢复。" onClose={() => setDialog(null)} onDelete={async () => {
         await api.deleteLecture(lecture.id)
         await leave()
         queryClient.removeQueries({ queryKey: ['lecture', lecture.id] })
-        await refreshLectures(course.id)
+        await refreshLectures()
       }} />
       <ProblemDialog problem={problem} onClose={() => setProblem('')} />
     </>
@@ -96,7 +96,7 @@ export function CourseMenu({ course, open }: { course: Course; open: boolean }) 
   const navigate = useNavigate()
   const name = course.code || course.name
   const [deleting, setDeleting] = useState(false)
-  const [problem, setProblem] = useState('')
+  const [problem, setProblem] = useState<ReactNode>()
   const leave = async () => { if (open) await navigate('/', { viewTransition: true }) }
   const attempt = (action: () => Promise<unknown>) => () => void action().catch((error) => setProblem(explain(error)))
 
@@ -116,7 +116,7 @@ export function CourseMenu({ course, open }: { course: Course; open: boolean }) 
       <DeleteDialog open={deleting} name={name} detail="所有课次和字幕会一起删除，不能恢复。" onClose={() => setDeleting(false)} onDelete={async () => {
         await api.deleteCourse(course.id)
         await leave()
-        await refreshCourses()
+        await Promise.all([refreshCourses(), refreshLectures()])
       }} />
       <ProblemDialog problem={problem} onClose={() => setProblem('')} />
     </>
@@ -126,7 +126,7 @@ export function CourseMenu({ course, open }: { course: Course; open: boolean }) 
 export function SemesterMenu({ semester, courseCount, open }: { semester: Semester; courseCount: number; open: boolean }) {
   const navigate = useNavigate()
   const [dialog, setDialog] = useState<'edit' | 'delete' | null>(null)
-  const [problem, setProblem] = useState('')
+  const [problem, setProblem] = useState<ReactNode>()
   return (
     <>
       <MenuButton label={`${semester.name} 的更多操作`}>
@@ -146,7 +146,7 @@ export function SemesterMenu({ semester, courseCount, open }: { semester: Semest
         onDelete={async () => {
           await api.deleteSemester(semester.id)
           if (open) await navigate('/', { viewTransition: true })
-          await Promise.all([refreshSemesters(), refreshCourses()])
+          await Promise.all([refreshSemesters(), refreshCourses(), refreshLectures()])
         }} />
       <ProblemDialog problem={problem} onClose={() => setProblem('')} />
     </>
@@ -234,7 +234,7 @@ export function DeleteDialog({ open, name, detail, onClose, onDelete }: {
   )
 }
 
-function ProblemDialog({ problem, onClose }: { problem: string; onClose: () => void }) {
+function ProblemDialog({ problem, onClose }: { problem: ReactNode; onClose: () => void }) {
   return (
     <Dialog open={!!problem} onOpenChange={(next) => !next && onClose()}>
       <DialogContent showCloseButton={false} aria-describedby={undefined}>
@@ -247,7 +247,7 @@ function ProblemDialog({ problem, onClose }: { problem: string; onClose: () => v
 
 function useAction(onDone: () => void) {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<ReactNode>()
   return {
     busy, error,
     reset: () => setError(''),

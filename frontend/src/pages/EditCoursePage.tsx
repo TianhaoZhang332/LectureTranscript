@@ -1,13 +1,14 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { ErrorNotice } from '@/components/ErrorNotice'
+import { actionError, ErrorNotice } from '@/components/ErrorNotice'
 import { DayPicker, Field } from '@/components/fields'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { api } from '@/lib/api'
 import { queryClient, useCourses, useSemesters } from '@/lib/queries'
+import { courseChanges, groupMeetings, type MeetingGroup } from '@/lib/schedule'
 import type { Course, Semester } from '@/lib/types'
 
 export function EditCoursePage() {
@@ -26,19 +27,22 @@ export function EditCoursePage() {
 
 function EditCourse({ course, semesters }: { course: Course; semesters: Semester[] }) {
   const navigate = useNavigate()
+  const [original] = useState(course)
   const [semesterId, setSemesterId] = useState(course.semesterId)
   const [code, setCode] = useState(course.code)
   const [name, setName] = useState(course.name)
-  const [days, setDays] = useState(course.meetings.map((m) => m.day))
-  const [start, setStart] = useState(course.meetings[0]?.start ?? '')
-  const [end, setEnd] = useState(course.meetings[0]?.end ?? '')
-  const backwards = days.length > 0 && !!start && !!end && end <= start
-  const ready = !!code.trim() && !!name.trim() && (days.length === 0 || (!!start && !!end && !backwards))
+  const [edited, setEdited] = useState<MeetingGroup[] | null>(null)
+  const groups = edited ?? (original.meetings.length ? groupMeetings(original.meetings) : [{ days: [], start: '', end: '' }])
+  const changeGroup = (index: number, change: Partial<MeetingGroup>) =>
+    setEdited(groups.map((group, i) => i === index ? { ...group, ...change } : group))
+  const ready = (!!code.trim() || !original.code) && !!name.trim()
+    && groups.every(({ days, start, end }) => !days.length || (!!start && !!end && end > start))
 
   const save = useMutation({
-    mutationFn: () => api.updateCourse(course.id, {
-      semesterId, code: code.trim(), name: name.trim(), meetings: days.map((day) => ({ day, start, end })),
-    }),
+    mutationFn: async () => {
+      const change = courseChanges(original, { semesterId, code, name }, edited)
+      if (Object.keys(change).length) await api.updateCourse(course.id, change)
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['courses'] })
       navigate(`/courses/${course.id}`, { viewTransition: true })
@@ -57,18 +61,31 @@ function EditCourse({ course, semesters }: { course: Course; semesters: Semester
         </Field>
         <Field id="code" label="课号"><Input id="code" autoComplete="off" value={code} maxLength={30} onChange={(e) => setCode(e.target.value)} /></Field>
         <Field id="name" label="课程名"><Input id="name" autoComplete="off" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
-        <div>
-          <Label asChild className="pb-1.5"><p>上课日</p></Label>
-          <DayPicker value={days} onChange={setDays} />
-        </div>
-        {days.length > 0 && (
-          <div className="flex animate-rise gap-4">
-            <Field id="start" label="开始"><Input id="start" type="time" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
-            <Field id="end" label="结束"><Input id="end" type="time" value={end} aria-invalid={backwards} aria-describedby="time-error" onChange={(e) => setEnd(e.target.value)} /></Field>
-          </div>
-        )}
-        <p id="time-error" aria-live="polite" className="text-base text-destructive empty:hidden">{backwards && '结束时间要晚于开始时间。'}</p>
-        {save.isError && <p role="alert" className="text-base text-destructive">没有保存，检查网络后再点一次。</p>}
+        {groups.map(({ days, start, end }, index) => {
+          const suffix = groups.length === 1 ? '' : '-' + index
+          const backwards = !!start && !!end && end <= start
+          return (
+            <fieldset key={index} className="flex min-w-0 flex-col gap-5">
+              <Label asChild className="pb-1.5"><legend>{groups.length === 1 ? '上课日' : `时段 ${index + 1} 的上课日`}</legend></Label>
+              <DayPicker value={days} onChange={(days) => changeGroup(index, { days })} />
+              {days.length > 0 && (
+                <div className="flex animate-rise gap-4">
+                  <Field id={'start' + suffix} label="开始">
+                    <Input id={'start' + suffix} type="time" value={start} onChange={(e) => changeGroup(index, { start: e.target.value })} />
+                  </Field>
+                  <Field id={'end' + suffix} label="结束">
+                    <Input id={'end' + suffix} type="time" value={end} aria-invalid={backwards} aria-describedby={'time-error' + suffix}
+                      onChange={(e) => changeGroup(index, { end: e.target.value })} />
+                  </Field>
+                </div>
+              )}
+              <p id={'time-error' + suffix} aria-live="polite" className="text-base text-destructive empty:hidden">
+                {days.length > 0 && backwards && '结束时间要晚于开始时间。'}
+              </p>
+            </fieldset>
+          )
+        })}
+        {save.isError && <p role="alert" className="text-base text-destructive">{actionError(save.error, '没有保存，检查网络后再点一次。')}</p>}
         <div className="flex gap-2.5 pt-1">
           <Button type="submit" disabled={!ready || save.isPending}>保存</Button>
           <Button asChild variant="outline"><Link viewTransition to={`/courses/${course.id}`}>取消</Link></Button>

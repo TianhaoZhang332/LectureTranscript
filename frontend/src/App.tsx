@@ -2,10 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { createBrowserRouter, Navigate, Outlet, useLocation } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { ErrorNotice } from './components/ErrorNotice'
-import { Shell } from './components/Shell'
-import { LecturePage } from './live/LecturePage'
-import { queryClient, useCourses, useMe } from './lib/queries'
-import { ArchivePage } from './pages/ArchivePage'
+import { queryClient, useMe } from './lib/queries'
 import { CoursePage } from './pages/CoursePage'
 import { LoginPage } from './pages/LoginPage'
 import { EditCoursePage } from './pages/EditCoursePage'
@@ -21,27 +18,22 @@ function RequireAuth() {
   return <Outlet />
 }
 
-function Home() {
-  const courses = useCourses()
-  if (courses.isPending) return null
-  if (courses.isError) return <ErrorNotice title="课程没有加载出来" onRetry={() => courses.refetch()} />
-  return courses.data.some((c) => !c.archived) ? <HomePage courses={courses.data} /> : <Navigate to="/courses/new" replace />
-}
-
 const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
   {
     element: <RequireAuth />,
+    hydrateFallbackElement: <></>,
+    errorElement: <ErrorNotice title="页面没有加载出来" onRetry={() => window.location.reload()} />,
     children: [
       {
-        element: <Shell />,
+        lazy: async () => ({ Component: (await import('./components/Shell')).Shell }),
         children: [
-          { path: '/', element: <Home /> },
+          { path: '/', element: <HomePage /> },
           { path: '/courses/new', element: <NewCoursePage /> },
           { path: '/courses/:courseId', element: <CoursePage /> },
           { path: '/courses/:courseId/edit', element: <EditCoursePage /> },
-          { path: '/archive', element: <ArchivePage /> },
-          { path: '/lectures/:lectureId', element: <LecturePage /> },
+          { path: '/archive', lazy: async () => ({ Component: (await import('./pages/ArchivePage')).ArchivePage }) },
+          { path: '/lectures/:lectureId', lazy: async () => ({ Component: (await import('./live/LecturePage')).LecturePage }) },
         ],
       },
     ],

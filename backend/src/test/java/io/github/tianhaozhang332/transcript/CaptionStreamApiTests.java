@@ -9,9 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.github.tianhaozhang332.transcript.model.FinalSegment;
 import io.github.tianhaozhang332.transcript.model.LectureDto;
 import io.github.tianhaozhang332.transcript.repository.SegmentRepository;
-import io.github.tianhaozhang332.transcript.service.CourseService;
 import io.github.tianhaozhang332.transcript.service.LectureService;
 import io.github.tianhaozhang332.transcript.service.SegmentService;
+import jakarta.servlet.DispatcherType;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -28,7 +28,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 class CaptionStreamApiTests extends IntegrationTest {
   @Autowired MockMvc mvc;
-  @Autowired CourseService courses;
   @Autowired LectureService lectures;
   @Autowired SegmentService segments;
   @Autowired SegmentRepository repository;
@@ -39,7 +38,7 @@ class CaptionStreamApiTests extends IntegrationTest {
 
   @BeforeEach
   void prepare() {
-    var course = courses.createCourse("admin", "Stream test");
+    var course = createCourse("Stream test");
     lecture = lectures.startLecture("admin", course.id(), "Live lecture");
     path = "/api/lectures/" + lecture.id() + "/events";
   }
@@ -49,6 +48,28 @@ class CaptionStreamApiTests extends IntegrationTest {
     mvc.perform(get(path).accept(MediaType.TEXT_EVENT_STREAM)).andExpect(status().isUnauthorized());
     mvc.perform(get(path).with(user("other")).accept(MediaType.TEXT_EVENT_STREAM))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void logoutFinishesTheOpenStreamWithoutReauthorizingOrExposingLaterChanges() throws Exception {
+    var login = mvc.perform(post("/api/auth/login").with(xsrf())
+            .param("username", "admin").param("password", "local-test-password"))
+        .andExpect(status().isOk()).andReturn();
+    var session = (MockHttpSession) login.getRequest().getSession(false);
+    var open = mvc.perform(get(path).session(session).accept(MediaType.TEXT_EVENT_STREAM))
+        .andExpect(request().asyncStarted()).andReturn();
+    await().atMost(Duration.ofSeconds(4)).until(() -> body(open).contains("event:ready"));
+    mvc.perform(post("/api/auth/logout").session(session).with(xsrf())).andExpect(status().isNoContent());
+    assertTrue(session.isInvalid());
+    save(lecture, "After logout.");
+    open.getAsyncResult(4000);
+    mvc.perform(asyncDispatch(open)).andExpect(status().isOk());
+    assertFalse(body(open).contains("After logout."));
+    mvc.perform(get(path)).andExpect(status().isUnauthorized());
+    mvc.perform(get(path).with(request -> {
+      request.setDispatcherType(DispatcherType.ASYNC);
+      return request;
+    })).andExpect(status().isUnauthorized());
   }
 
   @Test
@@ -108,6 +129,44 @@ class CaptionStreamApiTests extends IntegrationTest {
     save(lecture, "After logout.");
     stream.getAsyncResult(4000);
     assertFalse(body(stream).contains("After logout."));
+  }
+
+  @Test
+  void committedEndAndDeletionReachBothDevicesButRolledBackChangesDoNot() throws Exception {
+    var first = subscribe(new MockHttpSession());
+    var second = subscribe(new MockHttpSession());
+    await().atMost(Duration.ofSeconds(4)).until(() -> body(first).contains("event:ready") && body(second).contains("event:ready"));
+    transactions.executeWithoutResult(status -> {
+      lectures.update("admin", lecture.id(), "Rolled back", null);
+      lectures.endLecture("admin", lecture.id());
+      lectures.delete("admin", lecture.id());
+      status.setRollbackOnly();
+    });
+    lectures.update("admin", lecture.id(), "Committed", null);
+    await().atMost(Duration.ofSeconds(4)).until(() -> body(first).contains("Committed"));
+    lectures.endLecture("admin", lecture.id());
+    for (var stream : List.of(first, second)) {
+      await().atMost(Duration.ofSeconds(4)).until(() -> body(stream).contains("\"endedAt\":\""));
+      assertTrue(body(stream).contains("event:lecture"));
+      assertFalse(body(stream).contains("Rolled back") || body(stream).contains("event:deleted"));
+    }
+    lectures.delete("admin", lecture.id());
+    for (var stream : List.of(first, second)) {
+      stream.getAsyncResult(4000);
+      assertTrue(body(stream).contains("event:deleted"));
+      assertTrue(body(stream).contains("data:" + lecture.id()));
+    }
+  }
+
+  @Test
+  void deletingASemesterNotifiesSubscribersOfCascadedLectureDeletes() throws Exception {
+    lectures.endLecture("admin", lecture.id());
+    var stream = subscribe(new MockHttpSession());
+    var course = courses.getCourses("admin").stream()
+        .filter(c -> c.id().equals(lecture.courseId())).findFirst().orElseThrow();
+    semesters.delete("admin", course.semesterId());
+    stream.getAsyncResult(4000);
+    assertTrue(body(stream).contains("event:deleted"));
   }
 
   @Test

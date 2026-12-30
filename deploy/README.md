@@ -12,7 +12,7 @@
 docker build -t lecturelive-backend:local backend
 ```
 
-本机联调直接使用 `frontend/dist/`。在另一台主机上部署时，将整个 `dist/` 目录复制到目标主机，例如放在部署目录下并设置 `FRONTEND_DIST=./dist`。只挂载构建产物，避免暴露项目源码和配置。升级已有的后端部署时也要先准备这个目录。
+本机联调直接使用 `frontend/dist/`。在另一台主机上部署时，将整个 `dist/` 目录复制到目标主机，例如放在部署目录下并设置 `FRONTEND_DIST=./dist`。只挂载构建产物，避免暴露项目源码和配置。工作台、课堂和归档按路由加载，部署时需包含所有脚本。Caddy 为静态资源启用 Zstandard 和 gzip 压缩，API 和 SSE 仍单独反向代理。升级已有的后端部署时也要先准备这个目录。
 
 构建机和服务器架构不同时，使用与目标主机匹配的 `docker buildx build --platform linux/amd64 --load -t lecturelive-backend:local backend`，ARM 主机相应改为 `linux/arm64`。将镜像以有版本的标签放入自己的镜像仓库，服务器通过 `BACKEND_IMAGE` 拉取。也可通过 `docker image save` 和 `docker image load` 离线传输。无需把源代码或本地 `.env` 放入镜像。
 
@@ -43,7 +43,7 @@ chmod 600 .env
 
 翻译只向模型发送课程名、待译英文和命中的双语术语。启用后会继续处理之前已经入队的任务。仅存过英文的历史字幕需要显式请求补译。默认三个工作线程，其中最多两个同时处理补译。超时和断句参数见[翻译配置](../docs/TRANSLATION.md)。
 
-V6 开始使用 PostgreSQL `LISTEN/NOTIFY` 推送字幕更新。每个后端实例在请求连接池之外另占用一条监听连接，需直连数据库或使用支持会话级连接的代理。`GET /api/lectures/{lectureId}/events` 为 `text/event-stream`，代理应即时转发，关闭缓存与响应缓冲，空闲超时应明显长于 15 秒的心跳间隔。本地已通过私有 Caddy 路径验证推送和监听重连，公开域名和额外代理需单独核对。
+V6 开始使用 PostgreSQL `LISTEN/NOTIFY` 推送字幕更新。V8 在同一条连接上增加课次变更通知。每个后端实例在请求连接池之外另占用一条监听连接，需直连数据库或使用支持会话级连接的代理。`GET /api/lectures/{lectureId}/events` 为 `text/event-stream`，代理应即时转发，关闭缓存与响应缓冲，空闲超时应明显长于 15 秒的心跳间隔。本地已通过私有 Caddy 路径验证推送和监听重连，公开域名和额外代理需单独核对。
 
 ```sh
 docker compose config -q
@@ -51,6 +51,7 @@ docker compose config -q
 docker compose up -d --wait
 docker compose ps
 curl -fsS http://127.0.0.1:8888/ | grep LectureLive
+curl -fsS http://127.0.0.1:8888/archive | grep LectureLive
 curl -fsS http://127.0.0.1:8888/api/health
 ```
 
@@ -83,7 +84,7 @@ docker compose exec -T db pg_dump -U postgres -d transcript --format=custom --no
 docker compose exec -T db pg_restore --list < "$backup" > /dev/null
 ```
 
-恢复前在**独立的空数据库**验证备份。下面的示例在同一数据库容器中新建校验库，不覆盖运行库。请在确认磁盘空间足够时执行。
+恢复前在**独立的空数据库**验证备份。下面的示例在同一数据库容器中新建校验库，不覆盖运行库。请在确认磁盘空间足够时执行。新 Compose 卷自带的 `transcript` 已预装由 `postgres` 拥有的 `pg_trgm`，用应用角色直接向其中还原时可能无法写入扩展注释。请使用下方由 `lecturelive` 拥有的新空库。
 
 ```sh
 check_db="restore_check_$(date -u +%Y%m%d%H%M%S)"
@@ -96,4 +97,17 @@ docker compose exec -T db psql -U postgres -d "$check_db" \
 
 核对课程与字幕数量、已有译文和账号后再安排切换。实际切换前先停止写入。出现迁移失败时保留原卷和备份，排查日志后再决定重试或同时恢复上一版镜像与兼容的数据库。不要直接把旧版服务接到未知兼容性的新数据库，也不要用 `down -v` 排查生产问题。
 
-更新服务时准备匹配版本的前端构建目录，调整 `FRONTEND_DIST` 和后端镜像标签。执行 `docker compose pull backend` 和 `docker compose up -d --wait`，再检查首页、登录、课次回看、搜索和令牌接口。首次启动脚本只处理空卷，已有数据库更换密码时需要同步更新数据库角色和部署环境变量。
+更新服务时准备匹配版本的前端构建目录，调整 `FRONTEND_DIST` 和后端镜像标签。从镜像仓库更新时执行 `docker compose pull backend`，然后执行 `docker compose up -d --wait`。首次启动脚本只处理空卷，已有数据库更换密码时需要同步更新数据库角色和部署环境变量。
+
+### 升级到 V8
+
+1. 在维护窗口结束正在进行的课次，确认待存字幕已补交，暂停写入，按上文备份并验证还原。先在独立目录准备新前端，避免旧后端在构建期间提供新版页面。
+2. 同步切换前端、后端和 Caddy 配置。Flyway 按版本依次执行未运行的迁移，从 V6 或更早版本可直接升级，另见下方 V7 迁移说明。V8 给 `lectures` 添加可空的 `start_request_id`、去重与归档索引、更新和删除通知触发器。旧课次无需补录请求 ID。
+3. 沿用原项目名、环境文件和 Compose 参数按上文启动，必要时按下方命令重建 Caddy。确认迁移历史至 V8 均为成功，检查健康接口，重新登录并刷新首页和 `/archive`。浏览器应能看到 `/api/lectures?status=ongoing` 和 `status=archived` 请求成功，以及按课程导出的单个 TXT 下载。
+4. 用同账号两个窗口打开同一测试课次，在一端改名、结束，核对另一端标题和听课按钮。在没有真实服务密钥的环境中也可通过 [API](../docs/API.md) 创建测试课次，再从页面打开，避免触发真实识别费用。只在可丢弃的测试课次上验证删除。
+
+### 从 V6 升级到 V7
+
+1. 先备份并停止业务写入。新前端需要学期接口，新后端建课需要学期 ID、课号、名称和课表。在同一维护窗口更新两端和 `Caddyfile`。V7 自动迁移原有课程，详见[迁移规则](../docs/FRONTEND_HANDOFF.md#迁移已有数据)。
+2. 已在运行的 Caddy 可能仍沿用旧路由。更新后用 `docker compose up -d --no-deps --force-recreate caddy` 重新挂载配置和前端目录。务必沿用原项目名、环境文件和 Compose 参数。HTTPS 模式保留第 3 节的两个 `-f` 参数。
+3. 检查 `/api/health`、直接访问和刷新 `/archive`、重新登录、切换学期、旧课回看、搜索和导出。新建一门测试课程，确认课表是 `HH:mm` 且刷新后仍在。实际调用识别和翻译服务可能收费。

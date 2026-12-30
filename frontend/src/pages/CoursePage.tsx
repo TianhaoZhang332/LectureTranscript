@@ -1,19 +1,21 @@
 import { useMutation } from '@tanstack/react-query'
 import { ArchiveRestore, Pencil } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { ErrorNotice } from '@/components/ErrorNotice'
+import { actionError, ErrorNotice } from '@/components/ErrorNotice'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { api } from '@/lib/api'
 import { formatDate, formatDuration, formatTime } from '@/lib/format'
 import { defaultTitle, formatSchedule, weekOf } from '@/lib/schedule'
-import { queryClient, useCourses, useLectures, useSemesters } from '@/lib/queries'
+import { queryClient, refreshLectures, useCourses, useLectures, useSemesters } from '@/lib/queries'
 import type { Course, Lecture, Semester } from '@/lib/types'
 import { requestAutostart } from '@/live/autostart'
 
 export function CoursePage() {
+  // 和课次列表并行预加载课堂代码。麦克风和令牌仍等用户开始听课才申请。
+  useEffect(() => { void import('@/live/LecturePage').catch(() => {}) }, [])
   const courseId = Number(useParams().courseId)
   const courses = useCourses()
   const lectures = useLectures(courseId)
@@ -97,7 +99,7 @@ function Unarchive({ course }: { course: Course }) {
     <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg bg-muted px-6 py-5">
       <h2 className="text-lg font-semibold">这门课已归档</h2>
       <Button variant="outline" disabled={restore.isPending} onClick={() => restore.mutate()}><ArchiveRestore />恢复</Button>
-      {restore.isError && <p role="alert" className="w-full text-base text-destructive">没有恢复，检查网络后再点一次。</p>}
+      {restore.isError && <p role="alert" className="w-full text-base text-destructive">{actionError(restore.error, '没有恢复，检查网络后再点一次。')}</p>}
     </section>
   )
 }
@@ -108,24 +110,31 @@ function StartLecture({ course, semester, lectures }: { course: Course; semester
   const suggested = defaultTitle(semester.startDate, course.meetings, new Date(), lectures)
   // null 表示没改过，跟着默认标题走。清空后也用默认标题。
   const [typed, setTyped] = useState<string | null>(null)
+  const request = useRef<{ title: string; id: string } | null>(null)
   const start = useMutation({
-    mutationFn: () => api.startLecture(course.id, typed?.trim() || suggested),
+    mutationFn: () => {
+      const title = typed?.trim() || suggested
+      setTyped(title)
+      // A timeout may mean the first write already committed. Retry the same action with its original UUID.
+      if (request.current?.title !== title) request.current = { title, id: crypto.randomUUID() }
+      return api.startLecture(course.id, title, request.current.id)
+    },
     onSuccess: (lecture) => {
-      void queryClient.invalidateQueries({ queryKey: ['lectures', course.id] })
-      queryClient.setQueryData(['lecture', lecture.id], { lecture, segments: [] })
-      requestAutostart(lecture.id)
+      request.current = null
+      void refreshLectures()
+      if (!lecture.endedAt) requestAutostart(lecture.id)
       navigate(`/lectures/${lecture.id}`, { viewTransition: true })
     },
   })
   return (
-    <form onSubmit={(event) => { event.preventDefault(); start.mutate() }}>
+    <form onSubmit={(event) => { event.preventDefault(); if (!start.isPending && !start.isSuccess) start.mutate() }}>
       <Label htmlFor="title" className="pb-2 text-lg font-semibold">新的一节课</Label>
       <div className="flex flex-wrap gap-2.5">
         <Input id="title" autoFocus={fromToday} autoComplete="off" value={typed ?? suggested} placeholder={suggested} maxLength={200}
           onFocus={(event) => event.target.select()} onChange={(event) => setTyped(event.target.value)} className="w-auto flex-[1_1_260px]" />
-        <Button type="submit" disabled={start.isPending}>开始上课</Button>
+        <Button type="submit" disabled={start.isPending || start.isSuccess}>开始上课</Button>
       </div>
-      {start.isError && <p role="alert" className="pt-2 text-base text-destructive">没有开始，检查网络后再点一次。</p>}
+      {start.isError && <p role="alert" className="pt-2 text-base text-destructive">{actionError(start.error, '没有开始，检查网络后再点一次。')}</p>}
     </form>
   )
 }

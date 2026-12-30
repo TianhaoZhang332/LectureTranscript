@@ -1,7 +1,7 @@
 import { api, ApiError, serverNow } from '@/lib/api'
 import type { FinalSegment, Lecture } from '@/lib/types'
 import { openMicrophone, type Microphone } from './microphone'
-import { Outbox } from './outbox'
+import { Outbox, outboxKey } from './outbox'
 import type { BlockReason, LiveAction } from './state'
 import { SttSession, sttUrl, type TimedText } from './stt-session'
 
@@ -17,20 +17,27 @@ export class LiveController {
   private attempt = 0
   private everOpen = false
   private readonly lectureStart: number
+  private readonly lectureId: number
+  private ended: boolean
+  private deleted = false
 
   constructor(
     lecture: Lecture,
     username: string,
     private readonly keyterms: () => string[],
     private readonly dispatch: (action: LiveAction) => void,
+    private readonly onLecture: (lecture: Lecture | null) => void,
   ) {
     this.lectureStart = Date.parse(lecture.startedAt)
+    this.lectureId = lecture.id
+    this.ended = !!lecture.endedAt
     this.outbox = new Outbox(
-      `lecturelive:unsaved:${username}:${lecture.id}`,
+      outboxKey(username, lecture.id),
       (batch) => api.submitSegments(lecture.id, batch),
       {
         onSaved: (rows) => dispatch({ type: 'rows', rows }),
         onRejected: (clientId) => dispatch({ type: 'rejected', clientId }),
+        onMissing: () => this.synchronize(null),
         onChange: (state) => dispatch({ type: 'outbox', ...state }),
       },
     )
@@ -54,12 +61,47 @@ export class LiveController {
     }
   }
 
+  /** An older snapshot cannot reopen a lecture or supersede a committed deletion. */
+  synchronize(lecture: Lecture | null) {
+    if (this.deleted || (lecture && (lecture.id !== this.lectureId || (this.ended && !lecture.endedAt)))) return
+    if (!lecture) {
+      this.deleted = true
+      this.outbox.stop()
+    }
+    if (!lecture || lecture.endedAt) {
+      this.ended = true
+      void this.pause()
+    }
+    this.onLecture(lecture)
+  }
+
+  sessionExpired() {
+    if (!this.ended) this.block('auth')
+  }
+
+  private async checkLecture(run: number) {
+    try {
+      const lecture = await api.lectureStatus(this.lectureId)
+      if (run !== this.run) return false
+      this.synchronize(lecture)
+      return !this.ended
+    } catch (error) {
+      if (run !== this.run) return false
+      if (error instanceof ApiError && error.status === 404) this.synchronize(null)
+      else if (error instanceof ApiError && error.status === 401) this.sessionExpired()
+      else if (this.mic) this.reconnect(run)
+      else this.block('stt')
+      return false
+    }
+  }
+
   async start() {
-    if (this.mic || this.session) return
+    if (this.ended || this.mic || this.session) return
     const run = ++this.run
     this.attempt = 0
     this.everOpen = false
     this.dispatch({ type: 'status', status: 'connecting' })
+    if (!await this.checkLecture(run)) return
     try {
       const mic = await openMicrophone(
         (chunk) => this.session?.send(chunk),
@@ -73,7 +115,7 @@ export class LiveController {
       }
       return
     }
-    this.connect(run)
+    void this.connect(run, true)
   }
 
   async pause() {
@@ -89,7 +131,8 @@ export class LiveController {
     this.mic = undefined
     const session = this.session
     this.session = undefined
-    await session?.close()
+    if (this.deleted) session?.drop('deleted')
+    else await session?.close()
   }
 
   private block(reason: BlockReason) {
@@ -97,16 +140,22 @@ export class LiveController {
     this.dispatch({ type: 'blocked', reason })
   }
 
-  private async connect(run: number) {
+  private async connect(run: number, checked = false) {
     clearTimeout(this.retry)
     this.retry = undefined
+    if (this.ended || run !== this.run || (!checked && !await this.checkLecture(run))) return
     let token: string
     try {
-      token = (await api.sttToken()).token
+      token = (await api.sttToken(this.lectureId)).token
     } catch (error) {
       if (run !== this.run) return
       const { status, retryAfterMs } = error instanceof ApiError ? error : new ApiError(0, '')
       if (status === 401) return this.block('auth')
+      if (status === 404) return this.synchronize(null)
+      if (status === 400) {
+        if (await this.checkLecture(run)) this.block('stt')
+        return
+      }
       if (status === 503) return this.block('stt')
       return this.reconnect(run, retryAfterMs)
     }

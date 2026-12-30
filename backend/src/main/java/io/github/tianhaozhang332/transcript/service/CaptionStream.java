@@ -1,7 +1,9 @@
 package io.github.tianhaozhang332.transcript.service;
 
 import io.github.tianhaozhang332.transcript.entity.LectureEntity;
+import io.github.tianhaozhang332.transcript.model.LectureDto;
 import io.github.tianhaozhang332.transcript.model.SegmentDto;
+import io.github.tianhaozhang332.transcript.repository.LectureRepository;
 import io.github.tianhaozhang332.transcript.repository.SegmentRepository;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -13,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.TimeUnit;
@@ -31,14 +34,14 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public final class CaptionStream {
   private static final Logger log = LoggerFactory.getLogger(CaptionStream.class);
   private final JdbcConnectionDetails database;
-  private final LectureService lectures;
+  private final LectureRepository lectures;
   private final SegmentRepository segments;
   private final CopyOnWriteArraySet<Subscription> subscribers = new CopyOnWriteArraySet<>();
   private volatile boolean connected;
   private volatile boolean stopping;
   private Thread listener;
 
-  public CaptionStream(JdbcConnectionDetails database, LectureService lectures, SegmentRepository segments) {
+  public CaptionStream(JdbcConnectionDetails database, LectureRepository lectures, SegmentRepository segments) {
     this.database = database;
     this.lectures = lectures;
     this.segments = segments;
@@ -50,8 +53,9 @@ public final class CaptionStream {
   }
 
   public SseEmitter subscribe(String owner, long lectureId, HttpSession session) {
-    var lecture = lectures.requireLecture(owner, lectureId);
-    var stream = new Subscription(lecture, session);
+    var lecture = lectures.findOwned(lectureId, owner)
+        .orElseThrow(() -> new NoSuchElementException("Lecture not found"));
+    var stream = new Subscription(owner, lecture, session);
     synchronized (subscribers) {
       if (!connected || stopping) {
         throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Stream reconnecting");
@@ -69,6 +73,7 @@ public final class CaptionStream {
     while (!stopping) {
       try (var connection = DriverManager.getConnection(database.getJdbcUrl(), database.getUsername(),
           database.getPassword()); var statement = connection.createStatement()) {
+        statement.execute("LISTEN lecturelive_lectures");
         statement.execute("LISTEN lecturelive_segments");
         PGConnection postgres = connection.unwrap(PGConnection.class);
         connected = true;
@@ -99,16 +104,29 @@ public final class CaptionStream {
 
   private void deliver(PGNotification[] notifications) {
     var ids = new HashMap<Long, LinkedHashSet<Long>>();
+    var changedLectures = new LinkedHashSet<Long>();
     for (var notice : notifications) {
-      String[] key = notice.getParameter().split(":", 2);
-      if (key.length != 2) continue;
       try {
+        if ("lecturelive_lectures".equals(notice.getName())) {
+          changedLectures.add(Long.parseLong(notice.getParameter()));
+          continue;
+        }
+        String[] key = notice.getParameter().split(":", 2);
+        if (key.length != 2) continue;
         long lecture = Long.parseLong(key[0]);
         long segment = Long.parseLong(key[1]);
         ids.computeIfAbsent(lecture, ignored -> new LinkedHashSet<>()).add(segment);
       } catch (NumberFormatException ignored) {
         // A malformed notification cannot identify a row.
       }
+    }
+    for (long lectureId : changedLectures) {
+      var recipients = subscribers.stream().filter(s -> s.lecture.id().equals(lectureId)).toList();
+      if (recipients.isEmpty()) continue;
+      var event = lectures.findOwned(lectureId, recipients.getFirst().owner)
+          .map(row -> new Event("lecture", new LectureDto(row)))
+          .orElseGet(() -> new Event("deleted", lectureId));
+      recipients.forEach(s -> s.offer(event));
     }
     ids.forEach((lectureId, changed) -> {
       var recipients = subscribers.stream().filter(s -> s.lecture.id().equals(lectureId)).toList();
@@ -119,7 +137,8 @@ public final class CaptionStream {
         var part = batch.subList(from, Math.min(from + 100, batch.size()));
         var rows = segments.findChanged(lectureId, part).stream().map(s -> new SegmentDto(s, lecture)).toList();
         if (!rows.isEmpty()) {
-          recipients.forEach(s -> s.offer(rows));
+          var event = new Event("segments", rows);
+          recipients.forEach(s -> s.offer(event));
         }
       }
     });
@@ -140,16 +159,20 @@ public final class CaptionStream {
     listener.join(2000);
   }
 
+  private record Event(String name, Object data) {}
+
   /** Slow browsers never block a translation worker or the database listener. */
   private final class Subscription {
+    private final String owner;
     private final LectureEntity lecture;
     private final HttpSession session;
     private final SseEmitter emitter = new SseEmitter(TimeUnit.MINUTES.toMillis(30));
-    private final ArrayBlockingQueue<List<SegmentDto>> waiting = new ArrayBlockingQueue<>(32);
+    private final ArrayBlockingQueue<Event> waiting = new ArrayBlockingQueue<>(32);
     private final Thread sender = Thread.ofVirtual().name("caption-stream").unstarted(this::send);
     private volatile boolean closed;
 
-    Subscription(LectureEntity lecture, HttpSession session) {
+    Subscription(String owner, LectureEntity lecture, HttpSession session) {
+      this.owner = owner;
       this.lecture = lecture;
       this.session = session;
       emitter.onCompletion(this::cancel);
@@ -157,8 +180,8 @@ public final class CaptionStream {
       emitter.onError(error -> cancel());
     }
 
-    void offer(List<SegmentDto> rows) {
-      if (!waiting.offer(rows)) {
+    void offer(Event event) {
+      if (!waiting.offer(event)) {
         // Reconnect for a fresh snapshot instead of losing updates silently.
         cancel();
       }
@@ -176,7 +199,7 @@ public final class CaptionStream {
           emitter.send(SseEmitter.event().name("ready").reconnectTime(1000).data(lecture.id()));
         }
         while (!closed) {
-          var rows = waiting.poll(15, TimeUnit.SECONDS);
+          var event = waiting.poll(15, TimeUnit.SECONDS);
           // Invalidated sessions throw here, including logout in a different tab.
           try {
             session.getCreationTime();
@@ -184,8 +207,12 @@ public final class CaptionStream {
             break;
           }
           if (closed) break;
-          emitter.send(rows == null ? SseEmitter.event().comment("keepalive")
-              : SseEmitter.event().name("segments").data(rows));
+          if (event == null) {
+            emitter.send(SseEmitter.event().comment("keepalive"));
+          } else {
+            emitter.send(SseEmitter.event().name(event.name()).data(event.data()));
+            if ("deleted".equals(event.name())) break;
+          }
         }
       } catch (IOException | IllegalStateException disconnected) {
         // The servlet container owns async cleanup after a send error.

@@ -32,7 +32,6 @@ import org.springframework.web.server.ResponseStatusException;
 @TestPropertySource(properties = {"app.translation.enabled=true", "app.translation.poll-ms=60000",
     "app.translation.workers=3", "app.translation.max-fragment-gap-seconds=30"})
 class TranslationWorkflowTests extends IntegrationTest {
-  @Autowired CourseService courses;
   @Autowired LectureService lectures;
   @Autowired SegmentService service;
   @Autowired GlossaryService glossary;
@@ -49,7 +48,7 @@ class TranslationWorkflowTests extends IntegrationTest {
 
   @BeforeEach
   void setup() {
-    var course = courses.createCourse("admin", "Algorithms");
+    var course = createCourse("Algorithms");
     lecture = lectures.startLecture("admin", course.id(), "Graphs");
     terms = glossary.replace("admin", course.id(), List.of(new TermDto("Graph", "图")));
     sentence = new FinalSegment(UUID.randomUUID(), lecture.startedAt(), "A graph.");
@@ -102,6 +101,21 @@ class TranslationWorkflowTests extends IntegrationTest {
     assertEquals(1, queue.complete(current, "图"));
     assertEquals(0, queue.complete(stale, "过期"));
     assertEquals("图", saved().textZh());
+  }
+
+  @Test
+  @Transactional
+  void deletingMergedCaptionsWithALeasedTranslationMakesLateResultsHarmless() {
+    var rows = service.submit("admin", lecture.id(), List.of(part(0, "We want to"), part(1, "visit every vertex.")));
+    assertEquals(rows.getLast().id(), rows.getFirst().translationTargetId());
+    var job = queue.claim(true).orElseThrow();
+    lectures.endLecture("admin", lecture.id());
+    courses.delete("admin", lecture.courseId());
+    assertEquals(0, queue.complete(job, "遍历所有顶点。"));
+    queue.fail(job);
+    assertTrue(repository.findByLectureIdOrderByStartedAt(lecture.id()).isEmpty());
+    assertTrue(queue.claim(true).isEmpty());
+    verifyNoInteractions(translator);
   }
 
   @Test

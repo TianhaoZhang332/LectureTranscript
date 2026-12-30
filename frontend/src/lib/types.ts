@@ -15,6 +15,7 @@ export interface Lecture {
   endedAt: string | null
   archived: boolean
 }
+export interface LecturePage { items: Lecture[]; hasMore: boolean }
 export type ExportFormat = 'txt' | 'srt' | 'json'
 export type Boundary = 'AUTO' | 'CONTINUE' | 'PAUSE' | 'FINAL'
 export type TranslationStatus = 'DISABLED' | 'INCOMPLETE' | 'MERGED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'

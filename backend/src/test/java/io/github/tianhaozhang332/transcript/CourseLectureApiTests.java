@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDate;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,11 +30,16 @@ class CourseLectureApiTests extends IntegrationTest {
 
   @Test
   void courseAndLectureLifecycle() throws Exception {
+    var semester = semesters.create("admin", "Fall", LocalDate.of(2026, 9, 1));
     String course = mvc.perform(post(COURSES).with(xsrf()).contentType(MediaType.APPLICATION_JSON)
             .content("""
-                {"name":"Algorithms"}
-                """))
+                {"semesterId":%d,"code":"CS 577","name":"Algorithms","meetings":[]}
+                """.formatted(semester.id())))
         .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.semesterId").value(semester.id()))
+        .andExpect(jsonPath("$.code").value("CS 577"))
+        .andExpect(jsonPath("$.meetings", hasSize(0)))
+        .andExpect(jsonPath("$.archived").value(false))
         .andExpect(jsonPath("$.name").value("Algorithms"))
         .andReturn().getResponse().getContentAsString();
     long courseId = mapper.readTree(course).required("id").longValue();
@@ -63,6 +69,7 @@ class CourseLectureApiTests extends IntegrationTest {
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.courseId").value(courseId))
         .andExpect(jsonPath("$.title").value(title))
+        .andExpect(jsonPath("$.archived").value(false))
         .andExpect(jsonPath("$.startedAt").isString())
         .andExpect(jsonPath("$.endedAt").isEmpty())
         .andReturn().getResponse().getContentAsString();

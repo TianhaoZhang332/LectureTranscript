@@ -1,14 +1,14 @@
 import { useMutation } from '@tanstack/react-query'
 import { cn } from 'cn'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { CaptionLine } from '@/components/CaptionLine'
 import { useCaptions, type CaptionPair } from '@/components/captions'
-import { ErrorNotice } from '@/components/ErrorNotice'
+import { actionError, ErrorNotice, LoadIssue } from '@/components/ErrorNotice'
 import { DayPicker, Field, SemesterFields } from '@/components/fields'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { queryClient, useCourses, useSemesters } from '@/lib/queries'
 import { formatDays, timeRange } from '@/lib/schedule'
 import { softly } from '@/lib/softly'
@@ -42,24 +42,26 @@ export function NewCoursePage() {
   const courses = useCourses()
   const semesters = useSemesters()
   if (courses.isPending || semesters.isPending) return null
-  if (courses.isError || semesters.isError) {
-    return <ErrorNotice title="课程没有加载出来" onRetry={() => { courses.refetch(); semesters.refetch() }} />
+  const retry = () => {
+    if (courses.isError) void courses.refetch()
+    if (semesters.isError) void semesters.refetch()
   }
-  // 换一个学期进来时重新开始。
-  return <NewCourse key={location.key} first={courses.data.length === 0} semesters={semesters.data} />
+  if (!courses.data || !semesters.data) {
+    return <ErrorNotice title="课程没有加载出来" onRetry={retry} />
+  }
+  // 后台刷新失败时保留原表单。只有从另一个入口新建时才重置草稿。
+  return <NewCourse key={location.key} first={courses.data.length === 0} semesters={semesters.data}
+    onRetry={courses.isError || semesters.isError ? retry : undefined} />
 }
 
 /** 一次只问一项。答完的留在上面，点一下可以回去改。 */
-function NewCourse({ first, semesters: latest }: { first: boolean; semesters: Semester[] }) {
+function NewCourse({ first, semesters, onRetry }: { first: boolean; semesters: Semester[]; onRetry?: () => void }) {
   const navigate = useNavigate()
   const wanted: number | undefined = useLocation().state?.semesterId
-  // 建好后列表会先刷新再跳转，页面保持刚进来时的样子。
-  const [{ questions, semesters }] = useState(() => ({
-    semesters: latest,
-    questions: {
-      semester: latest.length ? PICK_SEMESTER : NEW_SEMESTER, code: first ? FIRST : ANOTHER, name: NAME, days: DAYS, time: TIME,
-    } satisfies Record<Step, CaptionPair[]>,
-  }))
+  const questions: Record<Step, CaptionPair[]> = {
+    semester: semesters.length ? PICK_SEMESTER : NEW_SEMESTER, code: first ? FIRST : ANOTHER, name: NAME, days: DAYS, time: TIME,
+  }
+  const [missingSemester, setMissingSemester] = useState(false)
   // 从某个学期的菜单进来时用那个学期，否则用当前学期。从课号问起，想换可以点上面那行。
   const [index, setIndex] = useState(semesters.length ? 1 : 0)
   const [draft, setDraft] = useState<Draft>({
@@ -68,19 +70,40 @@ function NewCourse({ first, semesters: latest }: { first: boolean; semesters: Se
   })
   const step: Step = STEPS[index]
   const patch = (change: Partial<Draft>) => setDraft((old) => ({ ...old, ...change }))
+  const missing = draft.semesterId !== null && !semesters.some((s) => s.id === draft.semesterId)
+
+  function chooseAgain() {
+    setMissingSemester(true)
+    setIndex(0)
+    patch({ semesterId: null, semesterName: '', startDate: '' })
+  }
 
   const create = useMutation({
     mutationFn: async () => {
       let { semesterId } = draft
       if (semesterId === null) {
-        semesterId = (await api.createSemester({ name: draft.semesterName.trim(), startDate: draft.startDate })).id
+        const created = await api.createSemester({ name: draft.semesterName.trim(), startDate: draft.startDate })
+        semesterId = created.id
         // 建课失败重试时不会再建一个学期。
+        await queryClient.cancelQueries({ queryKey: ['semesters'] })
+        queryClient.setQueryData<Semester[]>(['semesters'], (old = []) =>
+          [created, ...old.filter((s) => s.id !== created.id).map((s) => ({ ...s, active: false }))])
         patch({ semesterId })
       }
-      return api.createCourse({
-        semesterId, code: draft.code.trim(), name: draft.name.trim(),
-        meetings: draft.days.map((day) => ({ day, start: draft.start, end: draft.end })),
-      })
+      try {
+        return await api.createCourse({
+          semesterId, code: draft.code.trim(), name: draft.name.trim(),
+          meetings: draft.days.map((day) => ({ day, start: draft.start, end: draft.end })),
+        })
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          // 即使随后的列表刷新失败，也不能再次选中这个已经失效的 ID。
+          queryClient.setQueryData<Semester[]>(['semesters'], (old) => old?.filter((s) => s.id !== semesterId))
+          chooseAgain()
+          void queryClient.invalidateQueries({ queryKey: ['semesters'] })
+        }
+        throw error
+      }
     },
     onSuccess: async (course) => {
       await Promise.all([queryClient.invalidateQueries({ queryKey: ['semesters'] }), queryClient.invalidateQueries({ queryKey: ['courses'] })])
@@ -88,6 +111,12 @@ function NewCourse({ first, semesters: latest }: { first: boolean; semesters: Se
     },
   })
   const busy = create.isPending || create.isSuccess
+  useEffect(() => {
+    if (!missing || busy) return
+    // 新学期可能已写入缓存，而订阅组件还没收到下一轮通知。再核对一次，避免误清草稿。
+    const latest = queryClient.getQueryData<Semester[]>(['semesters'])
+    if (latest && !latest.some((s) => s.id === draft.semesterId)) chooseAgain()
+  }, [missing, busy, draft.semesterId])
 
   const skipTime = step === 'days' && draft.days.length === 0
   const last = skipTime || index === STEPS.length - 1
@@ -102,7 +131,11 @@ function NewCourse({ first, semesters: latest }: { first: boolean; semesters: Se
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!ready || busy) return
+    if (!ready || busy || missing) return
+    if (step === 'semester') {
+      setMissingSemester(false)
+      create.reset()
+    }
     if (last) create.mutate()
     else softly(() => setIndex(index + 1))
   }
@@ -110,13 +143,14 @@ function NewCourse({ first, semesters: latest }: { first: boolean; semesters: Se
   function answerOf(done: Step) {
     if (done === 'semester') return semesters.find((s) => s.id === draft.semesterId)?.name ?? draft.semesterName.trim()
     if (done === 'days') return formatDays(draft.days)
-    if (done === 'time') return timeRange({ day: 1, start: draft.start, end: draft.end })
+    if (done === 'time') return timeRange(draft)
     return draft[done].trim()
   }
 
   return (
     <main className="flex flex-1 flex-col overflow-y-auto px-[max(20px,10%)] py-10">
       <form className="my-auto w-full max-w-[560px]" onSubmit={submit}>
+        {onRetry && <div className="pb-4"><LoadIssue message="学期或课程列表没有刷新，已保留填写的内容。" onRetry={onRetry} /></div>}
         {index > 0 && (
           <ul className="flex flex-col pb-6">
             {STEPS.slice(0, index).map((done, i) => (
@@ -159,7 +193,9 @@ function NewCourse({ first, semesters: latest }: { first: boolean; semesters: Se
           <Button type="submit" variant={skipTime ? 'outline' : 'default'} disabled={!ready || busy} className="mt-5">
             {skipTime ? '时间不固定' : last ? '新建课程' : '下一步'}
           </Button>
-          {create.isError && <p role="alert" className="pt-3 text-base text-destructive">没有建成，检查网络后再点一次。</p>}
+          {missingSemester
+            ? <p role="alert" className="pt-3 text-base text-destructive">原来的学期已不存在，请重新选择或新建学期。已填写的课程信息会保留。</p>
+            : create.isError && <p role="alert" className="pt-3 text-base text-destructive">{actionError(create.error, '没有建成，检查网络后再点一次。')}</p>}
         </div>
       </form>
     </main>

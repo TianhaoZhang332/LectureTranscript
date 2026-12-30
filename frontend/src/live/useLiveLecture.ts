@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useState } from 'react'
+import { syncLecture } from '@/lib/queries'
 import type { LectureDetail } from '@/lib/types'
 import { takeAutostart } from './autostart'
 import { LiveController } from './controller'
@@ -10,7 +11,8 @@ export function useLiveLecture(detail: LectureDetail, username: string, keyterms
   // dispatch 要先于控制器存在，控制器又提供未保存的句子作为初始状态，所以用一个可变的转发口。
   const [{ controller, sink }] = useState(() => {
     const sink = { dispatch: (_: LiveAction) => {} }
-    return { sink, controller: new LiveController(lecture, username, keyterms, (action) => sink.dispatch(action)) }
+    return { sink, controller: new LiveController(lecture, username, keyterms,
+      (action) => sink.dispatch(action), (updated) => syncLecture(lecture.id, updated)) }
   })
   const [state, dispatch] = useReducer(liveReducer, null, () => initialState(lecture, rows, controller.outbox.pending))
   sink.dispatch = dispatch
@@ -29,17 +31,17 @@ export function useLiveLecture(detail: LectureDetail, username: string, keyterms
 
   // 重新进入页面时先用缓存显示，后台刷新到的句子再合并进来。
   useEffect(() => dispatch({ type: 'rows', rows }), [rows])
+  useEffect(() => {
+    if (lecture.endedAt) controller.synchronize(lecture)
+  }, [controller, lecture])
 
   const [streamLost, setStreamLost] = useState(false)
-  const pending = state.segments.some((s) => s.translation === 'PENDING' || s.translation === 'PROCESSING'
-    || (s.translation === null && !s.rejected))
-  // Closing a lecture must not drop translations that are still in flight.
-  const subscribe = !lecture.endedAt || pending
+  // A review tab can still receive pending translations, renames or a deletion from another device.
   useEffect(() => {
-    if (!subscribe) return
-    return watchTranslations(lecture.id, (rows) => dispatch({ type: 'rows', rows }), setStreamLost)
-  }, [lecture.id, subscribe])
+    return watchTranslations(lecture.id, (rows) => dispatch({ type: 'rows', rows }), setStreamLost,
+      (updated) => controller.synchronize(updated), () => controller.sessionExpired())
+  }, [controller, lecture.id])
 
   const sentences = useMemo(() => displaySentences(state.segments), [state.segments])
-  return { state: { ...state, segments: sentences }, controller, streamLost: subscribe && streamLost }
+  return { state: { ...state, segments: sentences }, controller, streamLost }
 }

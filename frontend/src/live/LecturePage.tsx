@@ -3,16 +3,18 @@ import { cn } from 'cn'
 import { Pause, Play } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useBlocker, useParams } from 'react-router'
-import { ErrorNotice } from '@/components/ErrorNotice'
+import { actionError, ErrorNotice } from '@/components/ErrorNotice'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { api, ApiError, serverNow } from '@/lib/api'
+import { saveFile } from '@/lib/download'
 import { formatDate, formatOffset, formatTime } from '@/lib/format'
-import { queryClient, useLecture, useMe, useTerms } from '@/lib/queries'
+import { useLecture, useMe, useTerms } from '@/lib/queries'
 import type { LectureDetail, Term } from '@/lib/types'
 import { Board } from './Board'
+import { hasTemporary, pendingFor } from './outbox'
 import type { BlockReason, LiveState } from './state'
 import { MatcherContext } from './TermText'
 import { buildMatcher, countTerms } from './terms'
@@ -41,7 +43,7 @@ const BLOCKED: Record<BlockReason, { title: string; detail: string; action: stri
   },
   auth: {
     title: '登录已失效',
-    detail: '在新标签页重新登录，再回到这里点继续。已经听到的字幕存在这台电脑上，登录后会自动补存。',
+    detail: '在新标签页重新登录同一账号，再回到这里点继续。登录后会自动补存待存字幕。',
     action: '继续',
   },
 }
@@ -54,9 +56,30 @@ export function LecturePage() {
   const detail = useLecture(id)
   if (detail.data && me.data) return <LiveLecture key={id} detail={detail.data} username={me.data.username} />
   if (detail.isPending) return null
-  return detail.error instanceof ApiError && detail.error.status === 404
-    ? <ErrorNotice title="找不到这节课" detail="它可能属于另一个账号。" />
-    : <ErrorNotice title="这节课没有加载出来" onRetry={() => detail.refetch()} />
+  if (detail.data === null) {
+    return (
+      <ErrorNotice title="找不到这节课" detail="课次可能已删除或属于另一个账号。已停止听课和自动补存。">
+        {me.data && <PendingDownload username={me.data.username} id={id} />}
+      </ErrorNotice>
+    )
+  }
+  return <ErrorNotice title="这节课没有加载出来" onRetry={() => detail.refetch()} />
+}
+
+function PendingDownload({ username, id }: { username: string; id: number }) {
+  const pending = pendingFor(username, id)
+  const temporary = hasTemporary(username, id)
+  useWarnBeforeUnload(temporary)
+  if (!pending.length) return null
+  return (
+    <>
+      {temporary && <p>浏览器无法保存全部待存字幕，请在刷新或关闭前下载。</p>}
+      <Button variant="outline" onClick={() => saveFile(`lecture-${id}-unsaved.txt`,
+        new Blob([pendingFor(username, id).map((s) => `[${s.startedAt}] ${s.textEn}`).join('\n')], { type: 'text/plain;charset=utf-8' }))}>
+        下载本机待存的 {pending.length} 句
+      </Button>
+    </>
+  )
 }
 
 function LiveLecture({ detail, username }: { detail: LectureDetail; username: string }) {
@@ -82,6 +105,15 @@ function LiveLecture({ detail, username }: { detail: LectureDetail; username: st
     setBoard(false)
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
   }, [])
+  useEffect(() => {
+    if (ended) {
+      if (board) exitBoard()
+      setConfirmEnd(false)
+    }
+  }, [ended, board, exitBoard])
+  useEffect(() => () => {
+    if (document.fullscreenElement === document.documentElement) void document.exitFullscreen().catch(() => {})
+  }, [])
   useKeepAwake(listening)
   useWarnBeforeUnload(listening)
   const blocker = useBlocker(({ currentLocation, nextLocation }) => listening && currentLocation.pathname !== nextLocation.pathname)
@@ -92,10 +124,9 @@ function LiveLecture({ detail, username }: { detail: LectureDetail; username: st
       await controller.outbox.flush()
       return api.endLecture(lecture.id)
     },
-    onSuccess: (updated) => {
-      queryClient.setQueryData<LectureDetail>(['lecture', lecture.id], (old) => old && { ...old, lecture: updated })
-      void queryClient.invalidateQueries({ queryKey: ['lectures', lecture.courseId] })
-      setConfirmEnd(false)
+    onSuccess: (updated) => controller.synchronize(updated),
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 404) controller.synchronize(null)
     },
   })
 
@@ -106,7 +137,8 @@ function LiveLecture({ detail, username }: { detail: LectureDetail; username: st
     [state.segments, needle],
   )
 
-  const blocked = state.block && BLOCKED[state.block]
+  const blocked = !ended && state.block && BLOCKED[state.block]
+  const temporary = hasTemporary(username, lecture.id)
   const status = <>{STATUS[state.status]} <Elapsed from={state.startedAt} running={!ended} /></>
   const notice = blocked ? blocked.title
     : state.status === 'reconnecting' ? '连接断开，正在重连。这段时间的声音不会转成字幕。'
@@ -162,10 +194,11 @@ function LiveLecture({ detail, username }: { detail: LectureDetail; username: st
                   <Button variant="outline" className="mt-2.5" onClick={toggle}>{blocked.action}</Button>
                 </Notice>
               ) : notice && <Notice><b className="font-semibold">{notice}</b></Notice>}
+              {temporary && <Notice><PendingDownload username={username} id={lecture.id} /></Notice>}
               {state.problem && state.block !== 'auth' && (
                 <Notice>
                   {state.problem === 'auth'
-                    ? <>登录已失效，有 {state.waiting} 句先存在这台电脑上，重新登录后会自动补存。{loginLink}</>
+                    ? <>登录已失效，有 {state.waiting} 句还没保存，重新登录同一账号后会自动补存。{loginLink}</>
                     : <>有 {state.waiting} 句还没保存，恢复后会自动补上。</>}
                 </Notice>
               )}
@@ -191,7 +224,8 @@ function LiveLecture({ detail, username }: { detail: LectureDetail; username: st
       </div>
 
       {board && !ended && (
-        <Board title={lecture.title} state={state} status={status} listening={listening} notice={notice} onToggle={toggle} onExit={exitBoard} />
+        <Board title={lecture.title} state={state} status={status} listening={listening}
+          notice={temporary ? '浏览器无法保存全部待存字幕，请退出全屏下载。' : notice} onToggle={toggle} onExit={exitBoard} />
       )}
 
       <Dialog open={confirmEnd} onOpenChange={(open) => !end.isPending && setConfirmEnd(open)}>
@@ -200,7 +234,7 @@ function LiveLecture({ detail, username }: { detail: LectureDetail; username: st
             <DialogTitle>结束这节课？</DialogTitle>
             <DialogDescription>结束后不能再继续识别，字幕会留着供回看。只是课间休息的话，用暂停就好。</DialogDescription>
           </DialogHeader>
-          {end.isError && <p role="alert" className="text-base text-destructive">没有结束成功，检查网络后再试。识别已经暂停。</p>}
+          {end.isError && <p role="alert" className="text-base text-destructive">{actionError(end.error, '没有结束成功，检查网络后再试。')}识别已经暂停。</p>}
           <DialogFooter>
             <Button variant="outline" disabled={end.isPending} onClick={() => setConfirmEnd(false)}>{end.isError ? '先不结束' : '接着上课'}</Button>
             <Button disabled={end.isPending} onClick={() => end.mutate()}>{end.isPending ? '正在结束' : '结束课次'}</Button>

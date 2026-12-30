@@ -1,8 +1,48 @@
 import { expect, it } from 'vitest'
 import type { Course } from './types'
-import { classesOn, defaultTitle, formatSchedule, weekOf } from './schedule'
+import { classesOn, courseChanges, defaultTitle, formatSchedule, groupMeetings, ongoingByCourse, weekOf } from './schedule'
 
 const at = (day: number, start: string, end: string) => ({ day, start, end })
+
+it('首页单个进行中课次可直接进入，多个课次不按顺序覆盖', () => {
+  const live = { id: 1, courseId: 2, title: 'First', startedAt: '', endedAt: null, archived: false }
+  const rows = [live, { ...live, id: 2 }, { ...live, courseId: 3, id: 3 }, { ...live, courseId: 4, endedAt: 'finished' }]
+  for (const order of [rows, [...rows].reverse()]) {
+    const active = ongoingByCourse(order)
+    expect(active.get(2)).toBeNull()
+    expect(active.get(3)).toBe(3)
+    expect(active.has(4)).toBe(false)
+  }
+})
+
+const multi: Course = {
+  id: 7, semesterId: 3, code: 'CS 577', name: 'Algorithms', archived: false,
+  meetings: [at(1, '09:30', '10:20'), at(1, '14:30', '15:20'), at(3, '11:30', '12:20')],
+}
+
+it('只改课程信息不回写时段，旧课程可以保留空课号', () => {
+  expect(courseChanges(multi, { ...multi, name: '  Graphs  ' }, null)).toEqual({ name: 'Graphs' })
+  expect(courseChanges(multi, { ...multi, semesterId: 4, code: ' CS 700 ' }, null)).toEqual({ semesterId: 4, code: 'CS 700' })
+  const legacy = { ...multi, code: '' }
+  expect(courseChanges(legacy, { ...legacy, name: 'Graphs' }, null)).toEqual({ name: 'Graphs' })
+  expect(courseChanges(multi, multi, null)).toEqual({})
+})
+
+it('同一天两个时段可单独编辑，清空所有上课日会提交空数组', () => {
+  const groups = groupMeetings(multi.meetings)
+  expect(groups).toHaveLength(3)
+  groups[1].end = '15:45'
+  expect(courseChanges(multi, multi, groups)).toEqual({
+    meetings: [multi.meetings[0], at(1, '14:30', '15:45'), multi.meetings[2]],
+  })
+  expect(courseChanges(multi, multi, groups.map((group) => ({ ...group, days: [] })))).toEqual({ meetings: [] })
+  expect(multi.meetings[1].end).toBe('15:20')
+})
+
+it('同一时段仍共用一组编辑字段', () => {
+  expect(groupMeetings([at(1, '09:30', '10:20'), at(3, '09:30', '10:20')]))
+    .toEqual([{ days: [1, 3], start: '09:30', end: '10:20' }])
+})
 
 it('同一时间的日子写在一起，不同时间分开写', () => {
   expect(formatSchedule([at(1, '09:30', '10:20'), at(3, '09:30', '10:20'), at(5, '14:00', '14:50')]))
