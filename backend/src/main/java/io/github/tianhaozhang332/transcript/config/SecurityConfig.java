@@ -1,6 +1,9 @@
 package io.github.tianhaozhang332.transcript.config;
 
+import static org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher.pathPattern;
+
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,9 +18,21 @@ import org.springframework.security.provisioning.JdbcUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.context.request.async.WebAsyncUtils;
 
 @Configuration
 public class SecurityConfig {
+  private static final RequestMatcher CAPTION_STREAM = pathPattern(HttpMethod.GET, "/api/lectures/{lectureId}/events");
+
+  // On logout the emitter finishes an already authorized response. Only allow MVC to
+  // complete that empty result, never to open a new stream or return another payload.
+  private static boolean completingCaptionStream(HttpServletRequest request) {
+    if (request.getDispatcherType() != DispatcherType.ASYNC || !CAPTION_STREAM.matches(request)) return false;
+    var manager = WebAsyncUtils.getAsyncManager(request);
+    return manager.hasConcurrentResult() && manager.getConcurrentResult() == null;
+  }
+
   @Bean
   JdbcUserDetailsManager users(DataSource dataSource) {
     return new JdbcUserDetailsManager(dataSource);
@@ -39,6 +54,7 @@ public class SecurityConfig {
         .requestCache(cache -> cache.disable())
         .authorizeHttpRequests(auth -> auth
             .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+            .requestMatchers(SecurityConfig::completingCaptionStream).permitAll()
             .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/health").permitAll()
             .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
             .requestMatchers("/api/admin/**").hasRole("ADMIN")

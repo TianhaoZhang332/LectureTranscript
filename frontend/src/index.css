@@ -4,23 +4,24 @@
 
 /* 变量名沿用 shadcn/ui，颜色来自「C 加 B」设计稿。 */
 :root {
-  --background: #ffffff;
+  --background: #eceff6;
   --foreground: #13161f;
-  --popover: #ffffff;
+  --popover: #f8f9fc;
   --popover-foreground: #13161f;
   --primary: #1c40cf;
   --primary-foreground: #ffffff;
-  --secondary: #e8edff;
+  --secondary: #dae2fc;
   --secondary-foreground: #1535b0;
-  --muted: #f2f4fa;
+  --muted: #e2e7f1;
   --muted-foreground: #4a5166;
-  --accent: #f2f4fa;
+  --accent: #e2e7f1;
   --accent-foreground: #13161f;
   --destructive: #9a3412;
   --warning: #ffe9d6;
   --warning-foreground: #7a2e00;
-  --border: #d9deea;
-  --input: #8d96ab;
+  --border: #cbd2e1;
+  --input: #7b849b;
+  --field: #f8f9fc;
   --ring: #ff8a3d;
   --radius: 6px;
 
@@ -50,6 +51,7 @@
   --color-warning-foreground: var(--warning-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
+  --color-field: var(--field);
   --color-ring: var(--ring);
   --color-board: var(--board);
   --color-board-dark: var(--board-dark);
@@ -60,9 +62,39 @@
   --radius-sm: 4px;
   --radius-md: var(--radius);
   --radius-lg: 10px;
+  --animate-pop-in: pop 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-pop-out: pop 0.13s ease-in reverse forwards;
+  --animate-fade-in: fade 0.2s ease-out;
+  --animate-fade-out: fade 0.15s ease-in reverse forwards;
+  --animate-rise: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  --animate-caption-row: caption-row 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-caption-word: caption-word 0.14s ease-out;
+  --animate-caption-zh: caption-zh 0.28s ease-out;
   --font-sans: "Geist Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   --font-board: "Figtree Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
 }
+
+/* 示范字幕：新的一行把旧的往上推，英文逐词出现，译文从左到右一下铺开。 */
+@keyframes caption-row { from { grid-template-rows: 0fr; } to { grid-template-rows: 1fr; } }
+@keyframes caption-word { from { opacity: 0; } }
+@keyframes caption-zh { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+
+/* 菜单和对话框。用 scale 属性，不影响它们自己的定位。 */
+@keyframes pop { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+
+/* 过场：旧内容淡出，新内容轻轻浮上来。登录页的蓝色块收成侧栏，答完的一项移到上面。 */
+@keyframes leave { to { opacity: 0; } }
+::view-transition-group(*) { animation-duration: 0.5s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+::view-transition-old(page), ::view-transition-old(question), ::view-transition-old(brand) { animation: leave 0.18s ease-in both; }
+::view-transition-new(page), ::view-transition-new(question) { animation: rise 0.45s 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+::view-transition-group(brand) { z-index: 1; background: var(--primary); }
+/* 浏览器默认的淡入会叠加提亮，蓝色块会闪一下，所以换成普通淡入。 */
+::view-transition-new(brand) { animation: caption-word 0.3s ease-out both; }
+::view-transition-old(brand), ::view-transition-new(brand),
+::view-transition-old(page), ::view-transition-new(page),
+::view-transition-old(*.answer), ::view-transition-new(*.answer) { height: 100%; object-fit: none; object-position: left top; overflow: clip; }
 
 @layer base {
   * { border-color: var(--border); }
@@ -74,4 +106,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }

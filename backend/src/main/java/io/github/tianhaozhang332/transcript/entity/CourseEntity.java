@@ -8,7 +8,10 @@ import org.springframework.data.relational.core.mapping.Table;
 @Table("courses")
 public record CourseEntity(
     @Id Long id,
-    String name,
     String owner,
+    Long semesterId,
+    String code,
+    String name,
+    boolean archived,
     @ReadOnlyProperty Instant createdAt
 ) {}

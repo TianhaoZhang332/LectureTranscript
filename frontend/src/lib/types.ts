@@ -1,12 +1,22 @@
 export interface Account { username: string; admin: boolean }
-export interface Course { id: number; name: string }
+/** startDate 形如 2027-01-19，周次从它所在的那一周算起。 */
+export interface SemesterInput { name: string; startDate: string }
+/** 只要有学期，就恰好有一个 active。新建的学期自动成为当前学期。 */
+export interface Semester extends SemesterInput { id: number; active: boolean }
+/** 每周固定的一次课。day 为 1 至 7，1 是周一。时间形如 09:30，是当地时间。 */
+export interface Meeting { day: number; start: string; end: string }
+export interface CourseInput { semesterId: number; code: string; name: string; meetings: Meeting[] }
+export interface Course extends CourseInput { id: number; archived: boolean }
 export interface Lecture {
   id: number
   courseId: number
   title: string
   startedAt: string
   endedAt: string | null
+  archived: boolean
 }
+export interface LecturePage { items: Lecture[]; hasMore: boolean }
+export type ExportFormat = 'txt' | 'srt' | 'json'
 export type Boundary = 'AUTO' | 'CONTINUE' | 'PAUSE' | 'FINAL'
 export type TranslationStatus = 'DISABLED' | 'INCOMPLETE' | 'MERGED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
 export interface SegmentDto {

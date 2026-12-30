@@ -10,7 +10,6 @@ import io.github.tianhaozhang332.transcript.model.FinalSegment;
 import io.github.tianhaozhang332.transcript.model.LectureDto;
 import io.github.tianhaozhang332.transcript.model.TermDto;
 import io.github.tianhaozhang332.transcript.repository.SegmentRepository;
-import io.github.tianhaozhang332.transcript.service.CourseService;
 import io.github.tianhaozhang332.transcript.service.LectureService;
 import io.github.tianhaozhang332.transcript.service.SegmentService;
 import java.time.Instant;
@@ -32,7 +31,6 @@ import tools.jackson.databind.ObjectMapper;
 class TranscriptApiTests extends IntegrationTest {
   @Autowired MockMvc mvc;
   @Autowired ObjectMapper mapper;
-  @Autowired CourseService courses;
   @Autowired LectureService lectures;
   @Autowired SegmentService segments;
   @Autowired SegmentRepository repository;
@@ -43,7 +41,7 @@ class TranscriptApiTests extends IntegrationTest {
 
   @BeforeEach
   void start() {
-    var course = courses.createCourse("admin", "CS 577");
+    var course = createCourse("CS 577");
     lecture = lectures.startLecture("admin", course.id(), "Greedy algorithms");
     path = "/api/lectures/" + lecture.id();
     terms = "/api/courses/" + course.id() + "/terms";

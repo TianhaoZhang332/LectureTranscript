@@ -12,13 +12,13 @@ public final class TranscriptExport {
     var out = new StringBuilder();
     out.append(detail.lecture().title()).append("\n\n");
     for (SegmentDto row : detail.segments()) {
-      out.append('[').append(time(row.offsetMs(), '.')).append("] ").append(row.textEn()).append('\n');
-      if (row.textZh() != null) {
-        out.append(row.textZh()).append('\n');
-      }
-      out.append('\n');
+      out.append(textRow(row.offsetMs(), row.textEn(), row.textZh()));
     }
     return out.toString();
+  }
+
+  static String textRow(long offsetMs, String textEn, String textZh) {
+    return "[" + time(offsetMs, '.') + "] " + textEn + "\n" + (textZh == null ? "" : textZh + "\n") + "\n";
   }
 
   public static String subtitles(LectureDetailDto detail) {

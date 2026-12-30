@@ -1,49 +1,48 @@
 package io.github.tianhaozhang332.transcript;
 
-import io.github.tianhaozhang332.transcript.entity.CourseEntity;
-import io.github.tianhaozhang332.transcript.entity.LectureEntity;
 import io.github.tianhaozhang332.transcript.entity.SegmentEntity;
-import io.github.tianhaozhang332.transcript.repository.CourseRepository;
-import io.github.tianhaozhang332.transcript.repository.LectureRepository;
+import io.github.tianhaozhang332.transcript.model.SemesterDto;
 import io.github.tianhaozhang332.transcript.repository.SegmentRepository;
+import io.github.tianhaozhang332.transcript.service.CourseService;
+import io.github.tianhaozhang332.transcript.service.LectureService;
+import io.github.tianhaozhang332.transcript.service.SemesterService;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 @Component
 @Profile("demo")
 public class DevRunner implements ApplicationRunner {
-  private final CourseRepository courseRepository;
-  private final LectureRepository lectureRepository;
+  private final SemesterService semesters;
+  private final CourseService courses;
+  private final LectureService lectures;
   private final SegmentRepository segmentRepository;
 
-  public DevRunner(CourseRepository courseRepository, LectureRepository lectureRepository, SegmentRepository segmentRepository) {
-    this.courseRepository = courseRepository;
-    this.lectureRepository = lectureRepository;
+  public DevRunner(SemesterService semesters, CourseService courses, LectureService lectures,
+      SegmentRepository segmentRepository) {
+    this.semesters = semesters;
+    this.courses = courses;
+    this.lectures = lectures;
     this.segmentRepository = segmentRepository;
   }
 
-  /**
-   * Callback used to run the bean.
-   *
-   * @param args incoming application arguments
-   * @throws Exception on error
-   */
   @Override
-  public void run(ApplicationArguments args) throws Exception {
-    //存一门课, 打印返回对象
-    CourseEntity course = courseRepository.save(new CourseEntity(null, "CS 577", "admin", null));
+  @Transactional
+  public void run(ApplicationArguments args) {
+    var semester = semesters.list("admin").stream().filter(SemesterDto::active).findFirst()
+        .orElseGet(() -> semesters.create("admin", "示例学期", LocalDate.now()));
+    var course = courses.createCourse("admin", semester.id(), "CS 577", "Algorithms", List.of());
     System.out.println("1. 保存课程，返回：" + course);
-    System.out.println("   重新查询：" + courseRepository.findById(course.id()).orElseThrow());
 
     // 2. 存一节课：courseId 用上一步返回的 id；endedAt 为 null 表示还在上课
-    Instant lectureStart = Instant.now();
-    LectureEntity lecture = lectureRepository.save(
-        new LectureEntity(null, course.id(), "Lecture 1: Greedy", lectureStart, null, null));
+    var lecture = lectures.startLecture("admin", course.id(), "Lecture 1: Greedy");
+    Instant lectureStart = lecture.startedAt();
     System.out.println("2. 保存课次，返回：" + lecture);
 
     // 3. 同一个 clientId 插入两次，模拟断线重发
@@ -76,7 +75,7 @@ public class DevRunner implements ApplicationRunner {
 
     // 8. 查这门课的所有课次
     System.out.println("8. 课程 " + course.id() + " 的课次：");
-    lectureRepository.findByCourseIdOrderByStartedAtDesc(course.id())
+    lectures.getLectures("admin", course.id())
         .forEach(l -> System.out.println("   " + l));
   }
 }

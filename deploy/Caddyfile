@@ -12,7 +12,8 @@
 	}
 	handle {
 		root * /srv
-		@pages path / /login /courses/* /lectures/*
+		encode zstd gzip
+		@pages path / /login /archive /courses/* /lectures/*
 		header @pages Cache-Control "no-cache"
 		rewrite @pages /index.html
 		file_server

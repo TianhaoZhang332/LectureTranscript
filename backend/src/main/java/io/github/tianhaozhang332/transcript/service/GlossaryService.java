@@ -11,6 +11,7 @@ import java.util.NoSuchElementException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -24,6 +25,7 @@ public class GlossaryService {
     this.glossary = glossary;
   }
 
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<TermDto> list(String owner, Long courseId) {
     if (!courses.existsByIdAndOwner(courseId, owner)) {
       throw new NoSuchElementException("Course not found");
@@ -33,7 +35,7 @@ public class GlossaryService {
 
   @Transactional
   public List<TermDto> replace(String owner, Long courseId, List<TermDto> terms) {
-    courses.lockOwned(courseId, owner).orElseThrow(() -> new NoSuchElementException("Course not found"));
+    courses.lockOrThrow(courseId, owner);
     if (terms.size() > 100) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At most 100 terms per course");
     }

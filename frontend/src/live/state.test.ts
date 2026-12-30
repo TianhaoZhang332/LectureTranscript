@@ -6,7 +6,7 @@ import { buildMatcher, countTerms } from './terms'
 
 const start = '2026-09-16T15:00:00.000Z'
 const at = (s: number) => new Date(Date.parse(start) + s * 1000).toISOString()
-const lecture: Lecture = { id: 1, courseId: 1, title: 'L', startedAt: start, endedAt: null }
+const lecture: Lecture = { id: 1, courseId: 1, title: 'L', startedAt: start, endedAt: null, archived: false }
 const row = (id: string, s: number, zh: string | null, status: TranslationStatus): SegmentDto =>
   ({ id: s, clientId: id, startedAt: at(s), offsetMs: s * 1000, textEn: id, textZh: zh, translationStatus: status,
     revision: zh ? 2 : 1, translationTargetId: null, endedAt: null, sentenceEn: null })

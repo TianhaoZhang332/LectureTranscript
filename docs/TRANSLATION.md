@@ -34,7 +34,7 @@
 
 ## 译文如何到达页面
 
-字幕变更随事务提交触发 PostgreSQL 通知。通知只带课次和片段 ID。后端批量读取已提交的新状态，通过 [SSE](API.md#实时字幕推送) 发送给对应课次的订阅者。前端在工作台、黑板和回看中按 `translationTargetId` 归组，用 `sentenceEn` 显示拼好的英文，沿用最早一段的时间。
+字幕变更随事务提交触发 PostgreSQL 通知。字幕通知只带课次和片段 ID，V8 的课次变更通知只带课次 ID。后端复用同一条监听连接，读取已提交的新状态，通过 [SSE](API.md#实时字幕推送) 发送给对应课次的订阅者。前端在工作台、黑板和回看中按 `translationTargetId` 归组，用 `sentenceEn` 显示拼好的英文，沿用最早一段的时间。
 
 [订阅逻辑](../frontend/src/live/translation-stream.ts)在连接就绪时同步一次课次详情，之后只接收变化。断开后重新订阅并补齐。按 UUID 和单行 `revision` 合并数据，旧的保存响应及快照都不能覆盖新译文。
 

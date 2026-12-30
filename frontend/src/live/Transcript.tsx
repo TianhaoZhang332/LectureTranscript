@@ -1,3 +1,4 @@
+import { ArrowDown } from 'lucide-react'
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { formatOffset } from '@/lib/format'
@@ -34,7 +35,7 @@ export function Transcript({ follow, segments, partial, empty, children }: {
         onScroll={({ currentTarget: el }) => follow && setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 40)}
       >
         <div className={`flex min-h-full flex-col pt-2 ${follow ? 'justify-end' : ''}`}>
-          {segments.length === 0 && !partial && <p className="px-4 py-6 text-base text-muted-foreground md:px-6">{empty}</p>}
+          {empty && segments.length === 0 && !partial && <p className="px-4 py-6 text-base text-muted-foreground md:px-6">{empty}</p>}
           <Rows segments={segments} />
           {children}
           {partial && (
@@ -49,8 +50,9 @@ export function Transcript({ follow, segments, partial, empty, children }: {
         </div>
       </div>
       {follow && !following && (
-        <Button className="absolute bottom-4 left-1/2 -translate-x-1/2 shadow-lg" onClick={() => setFollowing(true)}>
-          回到最新字幕
+        <Button aria-label="回到最新字幕" title="回到最新字幕" onClick={() => setFollowing(true)}
+          className="absolute right-5 bottom-4 size-11 animate-pop-in rounded-full p-0 shadow-lg">
+          <ArrowDown className="size-5" />
         </Button>
       )}
     </div>
