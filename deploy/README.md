@@ -59,6 +59,14 @@ curl -fsS http://127.0.0.1:8888/api/health
 
 本机运行时打开 `http://127.0.0.1:8888/`，使用 `admin` 登录。远程主机可先从开发机建立 SSH 隧道，例如 `ssh -N -L 8888:127.0.0.1:8888 ubuntu@YOUR_HOST`，再打开同一地址。调用 [登录示例](../docs/API.md) 时把 `base` 改为 `http://127.0.0.1:8888/api`。私有模式依赖 SSH 传输保护，不要修改成公网 HTTP 端口。
 
+### 写入识别与翻译密钥
+
+在开发机的仓库根目录执行 `deploy/push-keys.sh ubuntu@YOUR_HOST -i 密钥文件`。脚本把根目录 `.env` 中的 AssemblyAI、DeepSeek 和 OpenAI 密钥经 SSH 写入服务器 `/opt/lecturelive/.env`，有 DeepSeek 密钥时开启翻译，然后重启后端。其他目录用 `REMOTE_DIR` 指定。重启会使登录会话失效，请避开上课时间。
+
+### 减少更新时的上传量
+
+`docker save` 的归档约 100 MB，其中大部分是 JRE 基础层。`Dockerfile` 只复制 JAR，也可以仅上传 `Dockerfile` 和 `build/libs/lecturelive.jar`（约 31 MB），保持相对路径，在服务器上执行 `docker build` 并使用新的版本标签。
+
 ## 3. 域名就绪后启用 HTTPS
 
 确认域名已指向服务器，Caddy 可从公网接收 80 和 443 的 TCP 请求。443 UDP 可用于 HTTP/3。保持数据库和应用端口不对公网开放。将 `DOMAIN` 设置为域名本身，不含协议或路径。使用支持 [!override 合并语法](https://docs.docker.com/reference/compose-file/merge/) 的 Docker Compose 版本。
