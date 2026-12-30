@@ -1,0 +1,77 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/figtree";
+
+/* 变量名沿用 shadcn/ui，颜色来自「C 加 B」设计稿。 */
+:root {
+  --background: #ffffff;
+  --foreground: #13161f;
+  --popover: #ffffff;
+  --popover-foreground: #13161f;
+  --primary: #1c40cf;
+  --primary-foreground: #ffffff;
+  --secondary: #e8edff;
+  --secondary-foreground: #1535b0;
+  --muted: #f2f4fa;
+  --muted-foreground: #4a5166;
+  --accent: #f2f4fa;
+  --accent-foreground: #13161f;
+  --destructive: #9a3412;
+  --warning: #ffe9d6;
+  --warning-foreground: #7a2e00;
+  --border: #d9deea;
+  --input: #8d96ab;
+  --ring: #ff8a3d;
+  --radius: 6px;
+
+  --board: #23433a;
+  --board-dark: #162d26;
+  --board-ledge: #b98a54;
+  --chalk: #f7f8f2;
+  --chalk-dim: #b4cabf;
+  --chalk-yellow: #ffe489;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-board: var(--board);
+  --color-board-dark: var(--board-dark);
+  --color-board-ledge: var(--board-ledge);
+  --color-chalk: var(--chalk);
+  --color-chalk-dim: var(--chalk-dim);
+  --color-chalk-yellow: var(--chalk-yellow);
+  --radius-sm: 4px;
+  --radius-md: var(--radius);
+  --radius-lg: 10px;
+  --font-sans: "Geist Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-board: "Figtree Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  html, body, #root { height: 100%; }
+  body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 15px; line-height: 1.5; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+}
