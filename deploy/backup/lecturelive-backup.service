@@ -1,0 +1,9 @@
+[Unit]
+Description=LectureLive database backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/lecturelive/backup.sh
+TimeoutStartSec=15min

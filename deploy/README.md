@@ -79,7 +79,7 @@ curl -fsS https://YOUR_DOMAIN/api/health
 
 此配置替换私有端口并开启安全会话 Cookie。Caddy 管理证书，通过 [反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) 转发 `/api` 和 `/api/*`，限制请求体为 2 MB。首页、登录、课程和课次地址直接打开或刷新时都加载前端入口，缺失的静态资源返回 404。后端仅应允许 Caddy 访问，避免直接接受不受信任的代理头。若使用额外的上游代理，应重新核对来源 IP、HTTPS 和限流设置。
 
-启用 HTTPS 后，执行影响运行配置的命令都需保留两个 `-f` 参数。通过数据库保留账号和数据，单机内存会话及速率计数器不跨实例共享。日志默认不输出请求 Cookie 或字幕，请保持 HTTP DEBUG 关闭。
+启用 HTTPS 后，执行影响运行配置的命令都需保留两个 `-f` 参数。也可在 `.env` 中加入 `COMPOSE_FILE=compose.yaml:compose.https.yaml`，之后不带 `-f` 的命令和 `push-keys.sh` 都会保持 HTTPS 模式。没有域名时，可将静态 IP 写成 `1-2-3-4.sslip.io` 形式的免费主机名，IP 变化后需更新 `DOMAIN`。通过数据库保留账号和数据，单机内存会话及速率计数器不跨实例共享。日志默认不输出请求 Cookie 或字幕，请保持 HTTP DEBUG 关闭。
 
 ## 4. 备份、恢复与升级
 
@@ -106,6 +106,27 @@ docker compose exec -T db psql -U postgres -d "$check_db" \
 核对课程与字幕数量、已有译文和账号后再安排切换。实际切换前先停止写入。出现迁移失败时保留原卷和备份，排查日志后再决定重试或同时恢复上一版镜像与兼容的数据库。不要直接把旧版服务接到未知兼容性的新数据库，也不要用 `down -v` 排查生产问题。
 
 更新服务时准备匹配版本的前端构建目录，调整 `FRONTEND_DIST` 和后端镜像标签。从镜像仓库更新时执行 `docker compose pull backend`，然后执行 `docker compose up -d --wait`。首次启动脚本只处理空卷，已有数据库更换密码时需要同步更新数据库角色和部署环境变量。
+
+### 每日自动备份
+
+`backup/` 提供服务器定时备份和 Mac 拉取脚本。服务器端默认部署目录为 `/opt/lecturelive`，备份保存在其中的 `backups/`，每天 09:30 UTC 运行，保留 14 天。把 `backup/` 的文件传到服务器后安装：
+
+```sh
+sudo install -m 755 backup.sh /opt/lecturelive/backup.sh
+sudo install -m 644 lecturelive-backup.service lecturelive-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now lecturelive-backup.timer
+sudo systemctl start lecturelive-backup.service
+journalctl -u lecturelive-backup.service -n 20
+```
+
+Mac 端先手动 SSH 登录一次以确认主机指纹，再执行下列命令。每天 10:00 和登录时拉取到 `~/LectureLive-Backups`，保留 90 天。错过的时间会在唤醒后补上。超过两天没有新备份时弹出通知。日志在 `~/Library/Application Support/LectureLive Server Backup/pull.log`。服务器地址变化或脚本更新后重新执行安装命令。
+
+```sh
+deploy/backup/pull-backups.sh --install ubuntu@YOUR_HOST 密钥文件的绝对路径
+```
+
+备份含账号哈希和课堂内容，不含 `.env` 中的服务密钥。Mac 副本仅当前用户可读，建议开启 FileVault。恢复时使用上文的独立空库流程。
 
 ### 升级到 V8
 
